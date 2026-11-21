@@ -5,6 +5,7 @@ export interface LutEntry {
   name: string;
   path: string;
   isBuiltIn: boolean;
+  folder?: string | null;
 }
 
 const CAMERA_LOG_NAME =
@@ -21,7 +22,7 @@ interface LutState {
 
 const sameEntries = (a: Array<LutEntry>, b: Array<LutEntry>) =>
   a.length === b.length &&
-  a.every((entry, i) => entry.path === b[i].path && entry.name === b[i].name && entry.isBuiltIn === b[i].isBuiltIn);
+  a.every((entry, i) => entry.path === b[i].path && entry.name === b[i].name && entry.isBuiltIn === b[i].isBuiltIn && entry.folder === b[i].folder);
 
 export const useLutStore = create<LutState>((set, get) => ({
   entries: [],
