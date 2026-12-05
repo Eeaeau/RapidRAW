@@ -633,6 +633,7 @@ export function useTauriListeners({
         if (isEffectActive) {
           const editorState = useEditorStore.getState();
           editorState.setEditor({ displayRevision: editorState.displayRevision + 1 });
+          refreshDisplayHeadroom();
         }
       }),
       listen('wgpu-frame-ready', (event: any) => {
@@ -660,6 +661,14 @@ export function useTauriListeners({
         if (isEffectActive) useProcessStore.getState().setProcess({ aiJobs });
       })
       .catch((err) => console.error('Failed to load AI job status:', err));
+    const refreshDisplayHeadroom = () => {
+      invoke<{ headroom: number; nits: number }>(Invokes.GetDisplayPeak)
+        .then(({ headroom, nits }) => {
+          if (isEffectActive) useEditorStore.getState().setEditor({ displayHeadroom: headroom, displayPeakNits: nits });
+        })
+        .catch(console.error);
+    };
+    refreshDisplayHeadroom();
     let analyticsSequence = 0;
     let latestAppliedAnalytics = 0;
     const analyticsChannel = new Channel<ArrayBuffer>();

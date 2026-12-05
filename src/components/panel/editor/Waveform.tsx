@@ -65,6 +65,8 @@ const srgbDecode = (encoded: number) =>
 
 const SdrWhiteMarker = memo(({ horizontal }: { horizontal: boolean }) => {
   const sdrWhite = useEditorStore((state) => state.scopeWhite);
+  const displayHeadroom = useEditorStore((state) => state.displayHeadroom);
+  const displayPeakNits = useEditorStore((state) => state.displayPeakNits);
   if (sdrWhite >= 0.999) return null;
   const encodedPeak = 1 / sdrWhite;
   const peakNits = SDR_WHITE_NITS * srgbDecode(encodedPeak);
@@ -77,8 +79,24 @@ const SdrWhiteMarker = memo(({ horizontal }: { horizontal: boolean }) => {
       strong: false,
     })),
   ];
+  // Where this display stops being able to show more: only worth a marker when the scope reaches past it.
+  const capRatio = displayHeadroom > 1 ? displayHeadroom : null;
+  const capPosition = capRatio ? srgbEncode(capRatio) * sdrWhite : null;
+  const capLabel = capRatio ? `display max ${Math.round(displayPeakNits)} nits` : '';
+  const showCap = capPosition !== null && capPosition < 0.97;
   return (
     <>
+      {showCap && (
+        <div
+          className={`absolute z-20 border-red-400/70 ${horizontal ? 'inset-x-0 border-t-2' : 'inset-y-0 border-l-2'}`}
+          style={horizontal ? { top: `${(1 - capPosition) * 100}%` } : { left: `${capPosition * 100}%` }}
+          data-tooltip={capLabel}
+        >
+          <span className={`${labelClass} ${horizontal ? 'left-1 top-1' : 'left-1 bottom-1'} text-red-300/90`}>
+            {capLabel}
+          </span>
+        </div>
+      )}
       {marks.map(({ nits, position, strong }) =>
         horizontal ? (
           <div

@@ -73,6 +73,8 @@ interface EditorState {
   waveform: WaveformData | null;
   isWaveformVisible: boolean;
   scopeWhite: number;
+  displayHeadroom: number;
+  displayPeakNits: number;
   displayRevision: number;
   activeWaveformChannel: string;
   waveformHeight: number;
@@ -410,6 +412,8 @@ export const useEditorStore = create<EditorState>((set, get) => ({
   waveform: null,
   isWaveformVisible: false,
   scopeWhite: 1,
+  displayHeadroom: 0,
+  displayPeakNits: 0,
   displayRevision: 0,
   activeWaveformChannel: 'luma',
   waveformHeight: 220,

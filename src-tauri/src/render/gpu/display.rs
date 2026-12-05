@@ -1322,6 +1322,42 @@ pub fn main_window_is_hdr(app_handle: &tauri::AppHandle) -> bool {
             .is_some_and(|state| state.hdr.is_some())
 }
 
+#[derive(serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct DisplayPeak {
+    /// What the display can show above SDR white, as a ratio (1.0 = SDR white). 0 when the display is not in HDR mode.
+    headroom: f32,
+    /// The peak brightness the display reports in nits. On Windows this is the real figure (headroom x the Windows SDR
+    /// white level); elsewhere the compositor only gives a ratio, so it is that ratio on the 203 nit reference.
+    nits: f32,
+}
+
+/// What the display itself can show, ignoring any mastering target.
+#[tauri::command]
+pub fn get_display_peak(app_handle: tauri::AppHandle) -> DisplayPeak {
+    let none = DisplayPeak { headroom: 0.0, nits: 0.0 };
+    let Some(context) = current_gpu_context(&app_handle.state::<AppState>()) else {
+        return none;
+    };
+    let Some(headroom) = shared_headroom(&context).filter(|ratio| ratio.is_finite()) else {
+        return none;
+    };
+    let headroom = headroom.min(Headroom::from_stops(Headroom::MAX_STOPS).ratio());
+    let white_scale = context
+        .display
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .as_ref()
+        .and_then(WgpuDisplay::hdr)
+        .map_or(1.0, |hdr| hdr.white_scale);
+    let nits = if cfg!(windows) {
+        headroom * white_scale * 80.0
+    } else {
+        headroom * REFERENCE_WHITE_NITS
+    };
+    DisplayPeak { headroom, nits }
+}
+
 fn shared_headroom(context: &GpuContext) -> Option<f32> {
     let hdr = |display: &Mutex<Option<WgpuDisplay>>| {
         display
