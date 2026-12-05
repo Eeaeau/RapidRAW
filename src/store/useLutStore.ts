@@ -11,15 +11,21 @@ export interface LutEntry {
 const CAMERA_LOG_NAME =
   /(?<![a-z])(?:[cdfilnsvz]|apple|canon|gopro|gp|kine|om|samsung)[-_ ]?log|(?<![a-z])(?:log(?:c|[-_ ]c(?![a-z])|3g10)|redlog|cineon|bmd[-_ ]?film)|film[-_ ]to[-_ ](?:extended[-_ ])?video/i;
 
-// "<Log>_to_<something>" is a conversion only when it lands on a standard picture ("V-Log_to_Rec709"). When it lands on a
-// style ("L-Log_to_Classic", "V-Log to Teal Orange") it is a look that happens to start from log, so it stays selectable.
-const LOG_TO_TARGET = /log.*?[-_ ]to[-_ ](.*)/i;
-const STANDARD_TARGET = /709|2020|srgb|sdr|video|display|gamma|bt[-_ ]?\d/i;
+// A conversion names a camera log and lands on a standard picture ("V-Log_to_Rec709", "F-Log2C-709"). A look that merely
+// starts from log ("L-Log_to_Classic", "V-Log Look") and a conversion in the other direction ("LUT_709_to_VLog") are not
+// camera LUTs, so they stay selectable as looks.
+const STANDARD_PICTURE = /709|2020|srgb|sdr|video|display|gamma|bt[-_ ]?\d/i;
+const FILM_TO_VIDEO = /film[-_ ]to[-_ ](?:extended[-_ ])?video/i;
+const LOG_TO = /^(.*?)[-_ ]to[-_ ](.*)$/i;
 
 export const isCameraLut = (entry: LutEntry) => {
   if (entry.isBuiltIn || !CAMERA_LOG_NAME.test(entry.name)) return false;
-  const target = LOG_TO_TARGET.exec(entry.name)?.[1];
-  return STANDARD_TARGET.test(target ?? entry.name);
+  if (FILM_TO_VIDEO.test(entry.name)) return true;
+  const split = LOG_TO.exec(entry.name);
+  if (split) return CAMERA_LOG_NAME.test(split[1]) && STANDARD_PICTURE.test(split[2]);
+  // No "to": the bare log name ("S-Log3") or a log-to-709 name. Extra style words ("VLog_Leica_Eternal") make it a look.
+  const style = entry.name.replace(CAMERA_LOG_NAME, '').replace(/[^a-z]/gi, '');
+  return STANDARD_PICTURE.test(entry.name) || style.length < 3;
 };
 
 interface LutState {

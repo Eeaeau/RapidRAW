@@ -826,11 +826,16 @@ export const cancelVideoExport = () => {
 // The preview and scopes render to the mastering peak chosen for a PQ export, but only while a video project is open and
 // the export would really be PQ (an HDR source and an encoder that can do it). The display still clips what it cannot
 // reproduce; the scope reads the full target range.
-let appliedPreviewTarget: number | null = null;
-let previewTargetRequest = 0;
+let desiredPreviewTarget: number | null = null;
+let previewTargetQueue: Promise<unknown> = Promise.resolve();
+let lastPreviewInputs: unknown[] = [];
 const syncPreviewTarget = () => {
   const { dynamicRange, peakNits, codec, encoders, span } = useVideoExportStore.getState();
   const { project, media } = getVideo();
+  // Playhead ticks update these stores constantly: skip the timeline scan unless an input actually changed.
+  const inputs = [project, media, dynamicRange, peakNits, codec, encoders, span];
+  if (inputs.length === lastPreviewInputs.length && inputs.every((value, i) => value === lastPreviewInputs[i])) return;
+  lastPreviewInputs = inputs;
   const target =
     project &&
     dynamicRange === 'pq' &&
@@ -838,15 +843,15 @@ const syncPreviewTarget = () => {
     supportsHdr(codec, encoders)
       ? peakNits
       : null;
-  if (target === appliedPreviewTarget) return;
-  const request = ++previewTargetRequest;
-  invoke(Invokes.SetPreviewTargetNits, { nits: target })
-    .then(() => {
-      if (request === previewTargetRequest) appliedPreviewTarget = target;
-    })
+  if (target === desiredPreviewTarget) return;
+  desiredPreviewTarget = target;
+  // One write at a time and in order, so an older target can never land after a newer one (or after a project closes).
+  previewTargetQueue = previewTargetQueue
+    .then(() => invoke(Invokes.SetPreviewTargetNits, { nits: target }))
     .catch((error) => {
       console.error(error);
-      if (request === previewTargetRequest) appliedPreviewTarget = null;
+      if (desiredPreviewTarget === target) desiredPreviewTarget = null;
+      lastPreviewInputs = [];
     });
 };
 useVideoExportStore.subscribe(syncPreviewTarget);

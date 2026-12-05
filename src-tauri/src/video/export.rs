@@ -84,7 +84,7 @@ impl ExportRequest {
     /// Peak of the HDR render in nits. PQ follows the requested peak; HLG is relative and stays at its 1000 nit reference.
     fn pq_peak_nits(&self) -> f32 {
         match (self.dynamic, self.peak_nits) {
-            (Dynamic::Pq, Some(nits)) if nits.is_finite() => nits.clamp(REFERENCE_WHITE_NITS, 10_000.0),
+            (Dynamic::Pq, Some(nits)) if nits.is_finite() => nits.clamp(REFERENCE_WHITE_NITS * 2.0, 10_000.0),
             _ => HLG_PEAK_NITS,
         }
     }
