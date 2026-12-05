@@ -3235,6 +3235,9 @@
         "pq": "For YouTube and HDR TVs.",
         "sdr": "Plays the same everywhere."
       },
+      "peakBrightness": "Peak Brightness",
+      "peakHint": "Brightest level the HDR picture is mastered for. Pick what your display or audience can show.",
+      "peakNits": "{{nits}} nits",
       "emptyTimeline": "The timeline is empty.",
       "exportVideos": "Export Videos",
       "exported_one": "{{count}} video exported",

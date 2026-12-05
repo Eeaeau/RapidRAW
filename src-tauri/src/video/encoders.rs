@@ -163,6 +163,7 @@ fn encodes(info: &EncoderInfo, dynamic: Dynamic) -> bool {
         25.0,
         PROBE_SIZE,
         None,
+        None,
     ))
 }
 
@@ -290,6 +291,7 @@ pub fn video_settings(
     fps: f64,
     size: (u32, u32),
     target_rate: Option<u64>,
+    peak_nits: Option<f32>,
 ) -> VideoSettings {
     let level = quality as usize;
     let encoder = info.encoder.as_str();
@@ -306,10 +308,14 @@ pub fn video_settings(
                 target.unwrap_or_else(|| option("crf", ["20", "24", "29"][level])),
             ]);
             if dynamic == Dynamic::Pq {
-                options.push(option(
-                    "x265-params",
-                    "hdr10=1:hdr10-opt=1:repeat-headers=1",
-                ));
+                let mut params = String::from("hdr10=1:hdr10-opt=1:repeat-headers=1");
+                if let Some(peak) = peak_nits {
+                    params.push_str(&format!(
+                        ":master-display=G(8500,39850)B(6550,2300)R(35400,14600)WP(15635,16450)L({},1)",
+                        (peak * 10000.0).round() as u64
+                    ));
+                }
+                options.push(option("x265-params", params));
             }
         }
         "libopenh264" => options.extend([

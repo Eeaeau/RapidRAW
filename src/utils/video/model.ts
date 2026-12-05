@@ -422,6 +422,13 @@ export const allTimelines = (project: VideoProject): Array<Sequence> => [
   ...Object.values(project.sequences ?? {}),
 ];
 
+export const hasHdrSource = (project: VideoProject, media: Record<string, MediaInfo | undefined>): boolean => {
+  const used = new Set(
+    allTimelines(project).flatMap((timeline) => allItems(timeline).flatMap((item) => ('media' in item ? [item.media] : []))),
+  );
+  return project.media.some((ref) => used.has(ref.id) && (media[ref.path]?.hdr || ref.log != null));
+};
+
 export const sequenceDuration = (project: VideoProject): Ticks =>
   Math.max(
     0,

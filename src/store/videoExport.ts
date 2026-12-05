@@ -17,6 +17,7 @@ import {
   EncoderInfo,
   Interpolation,
   LoudnessTarget,
+  PqPeak,
   SavedVideoExport,
   Ticks,
   VideoCodec,
@@ -59,6 +60,7 @@ import { VideoTaskHandle, startVideoTask } from './videoJobs';
 import { awaitAnalysis } from './videoMotion';
 import { CLIP_LOOK, pause, playbackProject } from './videoPlayback';
 import { ensureTitleRasters, viewRequest } from './videoView';
+import { hasHdrSource } from '../utils/video/model';
 import { rootProject } from '../utils/video/nesting';
 import { withRevision } from '../utils/video/revisions';
 import { prepareImmichExport } from '../utils/immichApi';
@@ -143,6 +145,7 @@ interface VideoExportPresetSpec {
   settings: PresetSettings;
 }
 
+export const DEFAULT_PQ_PEAK: PqPeak = 1000;
 const SOCIAL_FPS = 60;
 const SOCIAL: Omit<PresetSettings, 'resolution'> = {
   codec: 'h264',
@@ -153,6 +156,7 @@ const SOCIAL: Omit<PresetSettings, 'resolution'> = {
   audioCodec: 'aac',
   audioBitrate: AUDIO_DEFAULT_KBPS.aac,
   dynamicRange: 'sdr',
+  peakNits: DEFAULT_PQ_PEAK,
   loudness: 'streaming',
 };
 
@@ -176,6 +180,7 @@ export const VIDEO_EXPORT_PRESETS: Array<VideoExportPresetSpec> = [
       audioCodec: 'pcm',
       audioBitrate: AUDIO_DEFAULT_KBPS.aac,
       dynamicRange: 'hlg',
+      peakNits: DEFAULT_PQ_PEAK,
       loudness: 'off',
     },
   },
@@ -215,6 +220,7 @@ export const useVideoExportStore = create<VideoExportState>(() => ({
   quality: 'high',
   bitrate: 20,
   dynamicRange: 'sdr',
+  peakNits: DEFAULT_PQ_PEAK,
   resolution: 'original',
   width: 1920,
   height: 1080,
@@ -259,6 +265,7 @@ const settingsOf = (source: VideoExportSettings): VideoExportSettings => ({
   audioCodec: source.audioCodec,
   audioBitrate: source.audioBitrate,
   dynamicRange: source.dynamicRange,
+  peakNits: source.peakNits ?? DEFAULT_PQ_PEAK,
   loudness: source.loudness,
 });
 
@@ -366,6 +373,7 @@ export const loadVideoEncoders = () => {
 };
 
 export const DYNAMIC_RANGES: Array<DynamicRange> = ['sdr', 'hlg', 'pq'];
+export const PQ_PEAKS: Array<PqPeak> = [1000, 2000, 3000];
 
 export const supportsHdr = (codec: VideoCodec, encoders: Array<EncoderInfo> | null) =>
   codec !== 'h264' && (!encoders || encoders.some((encoder) => encoder.codec === codec && encoder.tenBit));
@@ -538,12 +546,12 @@ const renderVideo = async (
   settings: ExportSnapshot,
   onFrame: (fraction: number, stage: VideoExportStage) => void,
 ) => {
-  const { codec, quality, dynamicRange, span, preset, loudness, frameRate } = settings;
+  const { codec, quality, dynamicRange, peakNits, span, preset, loudness, frameRate } = settings;
   const { encoders } = useVideoExportStore.getState();
   const rate = exportFrameRate(frameRate);
   const project = rate ? withFrameRate(built, rate) : capFrameRate(built, presetOf(preset)?.maxFps ?? null);
   const { media } = getVideo();
-  const hdrSource = project.media.some((entry) => media[entry.path]?.hdr);
+  const hdrSource = hasHdrSource(project, media);
   const dynamic = hdrSource && dynamicRange !== 'sdr' && supportsHdr(codec, encoders) ? dynamicRange : 'sdr';
   const onProgress = new Channel<{ frame: number; total: number; stage: VideoExportStage }>();
   let lastUpdate = 0;
@@ -574,6 +582,7 @@ const renderVideo = async (
       audioBitRate: settings.audioCodec === 'pcm' ? null : settings.audioBitrate * 1000,
       titleKeys,
       dynamic,
+      peakNits: dynamic === 'pq' ? peakNits : null,
       range:
         span === 'range' && project.range
           ? [ticksToSeconds(project.range.start), ticksToSeconds(project.range.end)]

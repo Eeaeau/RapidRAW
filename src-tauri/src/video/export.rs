@@ -71,11 +71,23 @@ pub struct ExportRequest {
     #[serde(default)]
     dynamic: Dynamic,
     #[serde(default)]
+    peak_nits: Option<f32>,
+    #[serde(default)]
     loudness: Option<f64>,
     #[serde(default)]
     source: Option<String>,
     #[serde(default)]
     keep_folder: Option<String>,
+}
+
+impl ExportRequest {
+    /// Peak of the HDR render in nits. PQ follows the requested peak; HLG is relative and stays at its 1000 nit reference.
+    fn pq_peak_nits(&self) -> f32 {
+        match (self.dynamic, self.peak_nits) {
+            (Dynamic::Pq, Some(nits)) if nits.is_finite() => nits.max(REFERENCE_WHITE_NITS),
+            _ => HLG_PEAK_NITS,
+        }
+    }
 }
 
 #[derive(Serialize)]
@@ -339,6 +351,7 @@ fn export(
     crate::video::separation::ensure(app_handle, project, cancel)?;
 
     let hdr = request.dynamic != Dynamic::Sdr;
+    let peak_nits = request.pq_peak_nits();
     let ten_bit = hdr || request.codec == Codec::ProRes;
     let encoder = encoders::select(request.codec, request.prefer_hardware, ten_bit)?;
     let canvas = canvas_for(project, None);
@@ -348,7 +361,7 @@ fn export(
     let settings = FrameSettings {
         canvas,
         output_space: hdr.then_some(OutputColorSpace::Rec2020),
-        headroom: hdr.then(|| Headroom::from_stops((HLG_PEAK_NITS / REFERENCE_WHITE_NITS).log2())),
+        headroom: hdr.then(|| Headroom::from_stops((peak_nits / REFERENCE_WHITE_NITS).log2())),
         precision: if hdr {
             RenderOutputPrecision::Float
         } else {
@@ -396,6 +409,7 @@ fn export(
             fps,
             canvas,
             request.bit_rate,
+            (request.dynamic == Dynamic::Pq).then_some(peak_nits),
         );
         if !container.keeps_codec_tag() {
             video_settings.codec_tag = None;

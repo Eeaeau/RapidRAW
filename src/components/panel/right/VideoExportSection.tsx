@@ -23,6 +23,7 @@ import { croppedImageSize, useEditorStore } from '../../../store/useEditorStore'
 import {
   CustomVideoExportPreset,
   DynamicRange,
+  PqPeak,
   Interpolation,
   RateControl,
   VideoExportPreset,
@@ -32,6 +33,7 @@ import {
   AUDIO_BITRATES,
   AUDIO_CODECS,
   DYNAMIC_RANGES,
+  PQ_PEAKS,
   LOUDNESS_TARGETS,
   formatLufs,
   MAX_BITRATE_MBPS,
@@ -75,6 +77,7 @@ import {
   clipSettingsOf,
   even,
   fileName,
+  hasHdrSource as projectHasHdrSource,
   mediaPathOf,
   sameRatio,
   sequenceDuration,
@@ -146,6 +149,7 @@ export default function VideoExportSection({ target, output, notice, children }:
       audioCodec: state.audioCodec,
       audioBitrate: state.audioBitrate,
       dynamicRange: state.dynamicRange,
+      peakNits: state.peakNits,
       loudness: state.loudness,
     })),
   );
@@ -173,7 +177,11 @@ export default function VideoExportSection({ target, output, notice, children }:
     () => (target.kind === 'project' ? (project?.media.map((media) => media.path) ?? []) : target.paths),
     [target, project?.media],
   );
-  const hasHdrSource = useVideoStore((state) => sourcePaths.some((path) => state.media[path]?.hdr));
+  const hasHdrSource = useVideoStore((state) =>
+    target.kind === 'project'
+      ? project !== null && projectHasHdrSource(project, state.media)
+      : sourcePaths.some((path) => state.media[path]?.hdr),
+  );
   const editedLook = useEditorStore((state) =>
     target.kind === 'videos' && target.paths.length === 1 && state.selectedImage?.path === target.paths[0]
       ? state.adjustments
@@ -613,6 +621,21 @@ export default function VideoExportSection({ target, output, notice, children }:
               disabled={busy}
               onChange={changeDynamicRange}
             />
+            {isHdr && settings.dynamicRange === 'pq' && (
+              <div className="mt-2">
+                <FieldLabel>{t('video.export.peakBrightness')}</FieldLabel>
+                <SegmentedControl
+                  options={PQ_PEAKS.map((nits) => ({
+                    id: String(nits),
+                    label: t('video.export.peakNits', { nits }),
+                    tooltip: t('video.export.peakHint'),
+                  }))}
+                  value={String(settings.peakNits)}
+                  disabled={busy}
+                  onChange={(nits) => changeVideoExport({ peakNits: Number(nits) as PqPeak })}
+                />
+              </div>
+            )}
           </PanelSection>
         )}
 
