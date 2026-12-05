@@ -560,7 +560,7 @@ const renderVideo = async (
   const rate = exportFrameRate(frameRate);
   const project = rate ? withFrameRate(built, rate) : capFrameRate(built, presetOf(preset)?.maxFps ?? null);
   const { media } = getVideo();
-  const hdrSource = hasHdrSource(project, media);
+  const hdrSource = hasHdrSource(project, media, span === 'range' ? project.range : null);
   const dynamic = hdrSource && dynamicRange !== 'sdr' && supportsHdr(codec, encoders) ? dynamicRange : 'sdr';
   const onProgress = new Channel<{ frame: number; total: number; stage: VideoExportStage }>();
   let lastUpdate = 0;
@@ -829,10 +829,15 @@ export const cancelVideoExport = () => {
 let appliedPreviewTarget: number | null = null;
 let previewTargetRequest = 0;
 const syncPreviewTarget = () => {
-  const { dynamicRange, peakNits, codec, encoders } = useVideoExportStore.getState();
+  const { dynamicRange, peakNits, codec, encoders, span } = useVideoExportStore.getState();
   const { project, media } = getVideo();
   const target =
-    project && dynamicRange === 'pq' && hasHdrSource(project, media) && supportsHdr(codec, encoders) ? peakNits : null;
+    project &&
+    dynamicRange === 'pq' &&
+    hasHdrSource(project, media, span === 'range' ? project.range : null) &&
+    supportsHdr(codec, encoders)
+      ? peakNits
+      : null;
   if (target === appliedPreviewTarget) return;
   const request = ++previewTargetRequest;
   invoke(Invokes.SetPreviewTargetNits, { nits: target })

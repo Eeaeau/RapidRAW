@@ -1,5 +1,6 @@
 import { v4 as uuidv4 } from 'uuid';
 import {
+  TimeRange,
   AdjustmentItem,
   Animated,
   AudioItem,
@@ -422,9 +423,21 @@ export const allTimelines = (project: VideoProject): Array<Sequence> => [
   ...Object.values(project.sequences ?? {}),
 ];
 
-export const hasHdrSource = (project: VideoProject, media: Record<string, MediaInfo | undefined>): boolean => {
+// Whether the picture would carry HDR or camera-log footage: visible video tracks only (audio and hidden tracks do not
+// draw anything), and, when a range is given, only clips that overlap it.
+export const hasHdrSource = (
+  project: VideoProject,
+  media: Record<string, MediaInfo | undefined>,
+  range?: TimeRange | null,
+): boolean => {
   const used = new Set(
-    allTimelines(project).flatMap((timeline) => allItems(timeline).flatMap((item) => ('media' in item ? [item.media] : []))),
+    allTimelines(project).flatMap((timeline) =>
+      timeline.videoTracks
+        .filter((track) => !track.hidden)
+        .flatMap((track) => track.items)
+        .filter((item) => !range || (item.start < range.end && itemEnd(item) > range.start))
+        .flatMap((item) => ('media' in item ? [item.media] : [])),
+    ),
   );
   return project.media.some((ref) => used.has(ref.id) && (media[ref.path]?.hdr || ref.log != null));
 };

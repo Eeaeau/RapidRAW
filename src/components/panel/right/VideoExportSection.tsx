@@ -179,7 +179,7 @@ export default function VideoExportSection({ target, output, notice, children }:
   );
   const hasHdrSource = useVideoStore((state) =>
     target.kind === 'project'
-      ? project !== null && projectHasHdrSource(project, state.media)
+      ? project !== null && projectHasHdrSource(project, state.media, span === 'range' ? project.range : null)
       : sourcePaths.some((path) => state.media[path]?.hdr),
   );
   const editedLook = useEditorStore((state) =>
