@@ -627,6 +627,7 @@ export function useTauriListeners({
       listen('viewer-closed', () => {
         if (isEffectActive) {
           useUIStore.getState().setUI({ isViewerOpen: false });
+          refreshDisplayHeadroom();
         }
       }),
       listen('display-changed', () => {

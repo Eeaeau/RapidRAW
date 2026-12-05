@@ -1381,7 +1381,7 @@ pub fn frame_output(context: &GpuContext) -> (OutputColorSpace, Headroom) {
         .as_ref()
         .map_or(OutputColorSpace::Srgb, WgpuDisplay::space);
     let headroom = shared_headroom(context).map_or(Headroom::SDR, |limit| match preview_target_nits() {
-        Some(nits) => Headroom::from_stops((nits / REFERENCE_WHITE_NITS).log2()),
+        Some(nits) => Headroom::from_peak_nits(nits),
         None => Headroom::from_stops(Headroom::MAX_STOPS).limited_to(limit),
     });
     (space, headroom)

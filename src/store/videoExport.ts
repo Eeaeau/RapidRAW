@@ -55,7 +55,16 @@ import {
 } from '../utils/video/time';
 import { debouncedSave, useEditorStore } from './useEditorStore';
 import { useSettingsStore } from './useSettingsStore';
-import { chooseSavePath, ensureMedia, fileStem, folderOf, getVideo, joinPath, readSidecarLook } from './useVideoStore';
+import {
+  chooseSavePath,
+  ensureMedia,
+  fileStem,
+  folderOf,
+  getVideo,
+  joinPath,
+  readSidecarLook,
+  useVideoStore,
+} from './useVideoStore';
 import { VideoTaskHandle, startVideoTask } from './videoJobs';
 import { awaitAnalysis } from './videoMotion';
 import { CLIP_LOOK, pause, playbackProject } from './videoPlayback';
@@ -373,7 +382,7 @@ export const loadVideoEncoders = () => {
 };
 
 export const DYNAMIC_RANGES: Array<DynamicRange> = ['sdr', 'hlg', 'pq'];
-export const PQ_PEAKS: Array<PqPeak> = [1000, 2000, 3000];
+export const PQ_PEAKS: Array<PqPeak> = [1000, 2000, 3000, 4000];
 
 export const supportsHdr = (codec: VideoCodec, encoders: Array<EncoderInfo> | null) =>
   codec !== 'h264' && (!encoders || encoders.some((encoder) => encoder.codec === codec && encoder.tenBit));
@@ -814,12 +823,26 @@ export const cancelVideoExport = () => {
   invoke(Invokes.VideoCancelExport).catch(console.error);
 };
 
-// The preview and scopes render to the mastering peak chosen for a PQ export, not to what this display can show.
-// The display still clips what it cannot reproduce; the scope reads the full target range.
-let lastPreviewTarget: number | null | undefined;
-useVideoExportStore.subscribe((state) => {
-  const target = state.dynamicRange === 'pq' ? state.peakNits : null;
-  if (target === lastPreviewTarget) return;
-  lastPreviewTarget = target;
-  invoke(Invokes.SetPreviewTargetNits, { nits: target }).catch(console.error);
-});
+// The preview and scopes render to the mastering peak chosen for a PQ export, but only while a video project is open and
+// the export would really be PQ (an HDR source and an encoder that can do it). The display still clips what it cannot
+// reproduce; the scope reads the full target range.
+let appliedPreviewTarget: number | null = null;
+let previewTargetRequest = 0;
+const syncPreviewTarget = () => {
+  const { dynamicRange, peakNits, codec, encoders } = useVideoExportStore.getState();
+  const { project, media } = getVideo();
+  const target =
+    project && dynamicRange === 'pq' && hasHdrSource(project, media) && supportsHdr(codec, encoders) ? peakNits : null;
+  if (target === appliedPreviewTarget) return;
+  const request = ++previewTargetRequest;
+  invoke(Invokes.SetPreviewTargetNits, { nits: target })
+    .then(() => {
+      if (request === previewTargetRequest) appliedPreviewTarget = target;
+    })
+    .catch((error) => {
+      console.error(error);
+      if (request === previewTargetRequest) appliedPreviewTarget = null;
+    });
+};
+useVideoExportStore.subscribe(syncPreviewTarget);
+useVideoStore.subscribe(syncPreviewTarget);

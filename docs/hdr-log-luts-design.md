@@ -91,3 +91,29 @@ A small human-run check, with numbers in the PR text (the repo has no test frame
 **Export is independent of the display.** `video/export.rs` builds the headroom from the requested PQ peak and never calls `frame_output` or the display limits, so a 2000 nit export is not capped by a 1000 or 1960 nit monitor. Verified by reading the code, not yet by measuring an export.
 
 **Still open.** Log-to-log look mode (not built, V-Log-in/V-Log-out LUTs still render wrong), HDR export of the Lumix clip with the new peak (not run), parity fixture, packet-level MDCV/CLL and HDR10+ (licensing unchecked), Blender add-on limited-range read of V-Log (about 0.6 stop), `isCameraLut` filename regex, RapidRAW favourites to per-library settings, Blender list footer, Blender fade hang. Dev only: Windows reserves ports 1336-1435, so the dev server needs a port other than 1420 (local `VITE_DEV_PORT` change, not for a PR).
+
+
+## Addendum 3: Codex 6.2 sol reviews of the built features (2026-12-06) and what was done
+
+Each feature was reviewed read-only against its commits. All three came back "request changes". Status:
+
+**Log-to-log look (7064e8df).**
+- Fixed: mode 2 used Rec.709 primaries on both sides of the LUT; it now uses V-Gamut (`WORKING_TO_VGAMUT` / `VGAMUT_TO_WORKING` in the shader prelude, from `camera_log.rs`). Output code is capped at 1.2 so a stray cube value cannot overflow, zero intensity skips the LUT.
+- Fixed: a look named like a log conversion ("V-Log Look.cube") was locked out of video projects, which made this mode unreachable. A name is a camera LUT only when it names a standard picture (709, 2020, sRGB, SDR, video, display, gamma, BT.x) after "to", or anywhere in the name when there is no "to".
+- Kept on purpose: the decode clamps below-black to 0 (the pipeline after it is non-negative scene light). Codex notes this drops valid below-black detail; revisit if the tone mapper learns negatives.
+- Open: Basic SDR path clips highlights a look pushes above reference white (applies to the existing scene-LUT path too).
+
+**Preview target, scope, display marker (5979345b, 206f672c).**
+- Fixed: the target no longer leaks: it is applied only while a video project is open and the export would really be PQ (HDR source plus a PQ-capable encoder). Failed writes are retried and stale responses ignored. Closing a viewer refreshes the display cap.
+- Fixed: the cap label mixed two nit scales. It now reads the scope scale first, with the panel's real figure in brackets: `display max 1580 nits (panel 1960)`.
+- Open (P1): wide-gamut previews. `into_srgb` decodes after the readback divided by the encoded peak, so for a Rec.2020 preview the labels are wrong (2000 nit target reads about 2560). The sRGB case measured here is right. Needs the peak division moved after the conversion.
+- Open (P1): with an SDR display or an SDR viewer open, the PQ target is ignored and the preview follows the SDR curve, while the export still uses PQ.
+- Open (P2): two HDR windows can mix one monitor's ratio with the other's SDR white; macOS ratio is potential EDR; Wayland gives real peak luminance that is discarded.
+
+**Export PQ and gate (c6b90558, f4d227ab).**
+- Fixed: a saved PQ choice showed as selected while the export silently fell back to SDR. The control now shows the effective mode (SDR when the source or encoder does not qualify).
+- Fixed: peak request is clamped to 203..10000 nits and the render headroom now comes from the peak itself (`Headroom::from_peak_nits`), so 4000 nits renders at 4000, not at the 4-stop cap. 4000 is a new choice.
+- Open (high): HDR10 metadata depends on the encoder. Only libx265 gets mastering display (hard-coded Rec.2020 primaries); the shipped FFmpeg has no libx265, and nothing writes MaxCLL/MaxFALL. Hardware HEVC/AV1 export PQ with no mastering metadata. Plan: attach `AV_PKT_DATA_MASTERING_DISPLAY_METADATA` and `AV_PKT_DATA_CONTENT_LIGHT_LEVEL` as stream side data for the muxer (mdcv/clli boxes), render ceiling kept separate from mastering display characteristics, MaxCLL/MaxFALL measured from the render. Not built; needs the FFI bindings and a test against ffprobe.
+- Open (high): the gate scans hidden tracks, audio and unreachable sequences and ignores the export range; evaluate the visible video contributing to the exported interval.
+- Open (medium): the ProRes capability probe tests one mode; check `prores_ks` writes primaries/transfer in frame headers.
+- Not needed here: range override. RapidRAW already honours the stream's full-range flag for camera-log decoding (`code_range`), so the pc-flagged Lumix files decode correctly.

@@ -2061,12 +2061,14 @@ fn main(@builtin(global_invocation_id) id: vec3<u32>) {
         }
     }
 
-    // V-Log in, V-Log out looks run on the scene, before tone mapping. The LUT input and output are V-Log code values
-    // (full 0..1 domain); output decodes back to scene-linear, negatives clamp to 0, values above 1 are kept.
-    if (has_feature(F_LUT) && adjustments.global.has_lut == 1u && adjustments.global.lut_is_scene_referred == 2u) {
-        let log_in = linear_to_vlog(WORKING_TO_SRGB * composite_rgb_linear);
-        let log_out = sample_lut_tetrahedral(log_in, adjustments.global.lut_domain_min.xyz, adjustments.global.lut_domain_max.xyz);
-        let graded = SRGB_TO_WORKING * vlog_to_linear(log_out);
+    // V-Log in, V-Log out looks run on the scene, before tone mapping. Both sides of the LUT are V-Gamut / V-Log code
+    // values (0..1 domain, the camera's own transform). The output code is capped at 1.2 so a stray cube value cannot
+    // overflow the decode, and the result is clamped at 0 because the rest of the pipeline works on non-negative scene
+    // light. Zero intensity skips the LUT entirely.
+    if (has_feature(F_LUT) && adjustments.global.has_lut == 1u && adjustments.global.lut_is_scene_referred == 2u && adjustments.global.lut_intensity > 0.0) {
+        let log_in = linear_to_vlog(WORKING_TO_VGAMUT * composite_rgb_linear);
+        let log_out = min(sample_lut_tetrahedral(log_in, adjustments.global.lut_domain_min.xyz, adjustments.global.lut_domain_max.xyz), vec3<f32>(1.2));
+        let graded = max(VGAMUT_TO_WORKING * vlog_to_linear(log_out), vec3<f32>(0.0));
         composite_rgb_linear = mix(composite_rgb_linear, graded, adjustments.global.lut_intensity);
     }
 

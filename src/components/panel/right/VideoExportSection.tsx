@@ -617,7 +617,7 @@ export default function VideoExportSection({ target, output, notice, children }:
                 tooltip: t(`video.export.dynamicRangeHint.${id}`),
                 disabled: id !== 'sdr' && (!hasHdrSource || hdrCodecs.length === 0),
               }))}
-              value={settings.dynamicRange}
+              value={settings.dynamicRange !== 'sdr' && !isHdr ? 'sdr' : settings.dynamicRange}
               disabled={busy}
               onChange={changeDynamicRange}
             />

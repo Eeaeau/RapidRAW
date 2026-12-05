@@ -27,6 +27,12 @@ impl Headroom {
         Self(stops.clamp(Self::MIN_STOPS, Self::MAX_STOPS).exp2())
     }
 
+    /// Headroom for a mastering peak in nits, up to the 10000 nit PQ ceiling. Photo export keeps the 4 stop slider range;
+    /// video mastering targets (4000 nits is 4.3 stops) need the wider one.
+    pub fn from_peak_nits(nits: f32) -> Self {
+        Self((nits / REFERENCE_WHITE_NITS).clamp(2.0, 10_000.0 / REFERENCE_WHITE_NITS))
+    }
+
     pub fn limited_to(self, ratio: f32) -> Self {
         Self(self.0.min(ratio).max(1.0))
     }

@@ -84,7 +84,7 @@ impl ExportRequest {
     /// Peak of the HDR render in nits. PQ follows the requested peak; HLG is relative and stays at its 1000 nit reference.
     fn pq_peak_nits(&self) -> f32 {
         match (self.dynamic, self.peak_nits) {
-            (Dynamic::Pq, Some(nits)) if nits.is_finite() => nits.max(REFERENCE_WHITE_NITS),
+            (Dynamic::Pq, Some(nits)) if nits.is_finite() => nits.clamp(REFERENCE_WHITE_NITS, 10_000.0),
             _ => HLG_PEAK_NITS,
         }
     }
@@ -361,7 +361,7 @@ fn export(
     let settings = FrameSettings {
         canvas,
         output_space: hdr.then_some(OutputColorSpace::Rec2020),
-        headroom: hdr.then(|| Headroom::from_stops((peak_nits / REFERENCE_WHITE_NITS).log2())),
+        headroom: hdr.then(|| Headroom::from_peak_nits(peak_nits)),
         precision: if hdr {
             RenderOutputPrecision::Float
         } else {

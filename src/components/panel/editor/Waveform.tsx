@@ -82,7 +82,9 @@ const SdrWhiteMarker = memo(({ horizontal }: { horizontal: boolean }) => {
   // Where this display stops being able to show more: only worth a marker when the scope reaches past it.
   const capRatio = displayHeadroom > 1 ? displayHeadroom : null;
   const capPosition = capRatio ? srgbEncode(capRatio) * sdrWhite : null;
-  const capLabel = capRatio ? `display max ${Math.round(displayPeakNits)} nits` : '';
+  const capLabel = capRatio
+    ? `display max ${Math.round(SDR_WHITE_NITS * capRatio)} nits${displayPeakNits > 0 ? ` (panel ${Math.round(displayPeakNits)})` : ''}`
+    : '';
   const showCap = capPosition !== null && capPosition < 0.97;
   return (
     <>
