@@ -114,6 +114,7 @@ export enum Invokes {
   SetUiScale = 'set_ui_scale',
   ReleaseOriginalPreview = 'release_original_preview',
   OpenViewerWindow = 'open_viewer_window',
+  SetPreviewTargetNits = 'set_preview_target_nits',
   CloseViewerWindow = 'close_viewer_window',
   SetViewerView = 'set_viewer_view',
   GetViewerInfo = 'get_viewer_info',

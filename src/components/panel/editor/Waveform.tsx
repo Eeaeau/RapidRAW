@@ -53,24 +53,55 @@ const modeButtons = [
   },
 ] as const;
 
+const SDR_WHITE_NITS = 203;
+const NIT_TICKS = [500, 1000, 2000, 4000, 10000];
+
+// The scope axis is the sRGB-encoded value scaled by the frame's encoded peak, so SDR white (203 nits) sits at
+// 1 / peak and an absolute brightness sits at encode(nits / 203) / peak.
+const srgbEncode = (linear: number) =>
+  linear <= 0.0031308 ? linear * 12.92 : 1.055 * Math.pow(linear, 1 / 2.4) - 0.055;
+const srgbDecode = (encoded: number) =>
+  encoded <= 0.04045 ? encoded / 12.92 : Math.pow((encoded + 0.055) / 1.055, 2.4);
+
 const SdrWhiteMarker = memo(({ horizontal }: { horizontal: boolean }) => {
   const sdrWhite = useEditorStore((state) => state.scopeWhite);
   if (sdrWhite >= 0.999) return null;
+  const encodedPeak = 1 / sdrWhite;
+  const peakNits = SDR_WHITE_NITS * srgbDecode(encodedPeak);
   const labelClass = 'absolute text-[9px] leading-none font-medium text-white/60';
-  return horizontal ? (
-    <div
-      className="absolute inset-x-0 z-20 border-t border-dashed border-white/40"
-      style={{ top: `${(1 - sdrWhite) * 100}%` }}
-    >
-      <span className={`${labelClass} right-1 bottom-1`}>HDR</span>
-    </div>
-  ) : (
-    <div
-      className="absolute inset-y-0 z-20 border-l border-dashed border-white/40"
-      style={{ left: `${sdrWhite * 100}%` }}
-    >
-      <span className={`${labelClass} left-1 top-1`}>HDR</span>
-    </div>
+  const marks = [
+    { nits: SDR_WHITE_NITS, position: sdrWhite, strong: true },
+    ...NIT_TICKS.filter((nits) => nits > SDR_WHITE_NITS * 1.4 && nits < peakNits * 0.94).map((nits) => ({
+      nits,
+      position: srgbEncode(nits / SDR_WHITE_NITS) * sdrWhite,
+      strong: false,
+    })),
+  ];
+  return (
+    <>
+      {marks.map(({ nits, position, strong }) =>
+        horizontal ? (
+          <div
+            key={nits}
+            className={`absolute inset-x-0 z-20 border-t border-dashed ${strong ? 'border-white/40' : 'border-white/20'}`}
+            style={{ top: `${(1 - position) * 100}%` }}
+          >
+            <span className={`${labelClass} right-1 bottom-1`}>{nits} nits</span>
+          </div>
+        ) : (
+          <div
+            key={nits}
+            className={`absolute inset-y-0 z-20 border-l border-dashed ${strong ? 'border-white/40' : 'border-white/20'}`}
+            style={{ left: `${position * 100}%` }}
+          >
+            <span className={`${labelClass} left-1 top-1`}>{nits} nits</span>
+          </div>
+        ),
+      )}
+      <span
+        className={`${labelClass} z-20 ${horizontal ? 'right-1 top-1' : 'right-1 bottom-1'}`}
+      >{`${Math.round(peakNits)} nits`}</span>
+    </>
   );
 });
 

@@ -76,3 +76,18 @@ A small human-run check, with numbers in the PR text (the repo has no test frame
 **Its suggested next step matches the plan:** a short reproducible timeline with V-Log input explicitly confirmed and a neutral grade (no LUT), render 10-bit PQ, compare against an independent V-Log/V-Gamut to BT.2020/PQ reference at matching frames, then repeat with a look (accounting for the LUT's input/output transform). Also still wanted by the user: adjustable 1000/2000 nit targets (done in `c6b90558`, untested) and adjustment layers.
 
 **Not verified here:** I did not run Codex's exe or its export, and the custom build does not contain `c6b90558`.
+
+
+## Addendum 2: preview, scopes and mastering target (measured 2026-12-05 on a Samsung S95F)
+
+**How the preview headroom works.** `display::frame_output` gives `min(4 stops, display max luminance / Windows SDR white)`. Windows reports the S95F as MaxLuminance 1960 nits, MaxFullFrame 1930, SDR white 252 nits, so headroom is 7.8x (about 1580 nits in 203-nit units). Detection is correct. The monitor query (`platform/monitor.rs`) logs these values as `[hdr] display reports ...` (temporary diagnostic, remove before any PR).
+
+**Scope axis.** The analytics frame is the output-curve-encoded value divided by the encoded peak, and `AnalyticsFrame::into_srgb` re-encodes any non-sRGB space as sRGB, so the vertical axis is **sRGB-encoded, not linear**. SDR white sits at `1/peak`; an absolute brightness sits at `encode(nits/203) / peak`. The scope labels (203 nits line, 500/1000/2000/4000/10000 ticks, peak at the top) use that. The first version assumed a linear axis and showed 492 nits at the top; the right value was about 1580. Not verified for a wide-gamut (Rec.2020) preview, where the extra decode step may shift the labels.
+
+**Reference white.** The preview puts SDR white at the Windows level (252 nits here). The export uses 203 nits (BT.2408). At the same pixel value the screen is about 24% brighter than the PQ file will be. Scope labels use the export convention (203).
+
+**Mastering target (new requirement).** Like Blender's view transform choice (SDR, HDR 500/1000/2000/4000 nits), the project has one target, and it sets both the export peak and the preview/scope headroom. Implemented as: when Dynamic Range is PQ, the chosen peak (1000/2000/3000) is sent with `set_preview_target_nits`, and `frame_output` uses it instead of the display limit. The display clips what it cannot show; the scope reads the full range. Setting it to HLG or SDR returns to following the display. Limits: `MAX_STOPS` 4 is about 3250 nits, so 4000 nits would need that raised; the target is not yet stored in the project file; a per-window (viewer) limit is not handled; a manual display peak override for TVs that under-report is not built.
+
+**Export is independent of the display.** `video/export.rs` builds the headroom from the requested PQ peak and never calls `frame_output` or the display limits, so a 2000 nit export is not capped by a 1000 or 1960 nit monitor. Verified by reading the code, not yet by measuring an export.
+
+**Still open.** Log-to-log look mode (not built, V-Log-in/V-Log-out LUTs still render wrong), HDR export of the Lumix clip with the new peak (not run), parity fixture, packet-level MDCV/CLL and HDR10+ (licensing unchecked), Blender add-on limited-range read of V-Log (about 0.6 stop), `isCameraLut` filename regex, RapidRAW favourites to per-library settings, Blender list footer, Blender fade hang. Dev only: Windows reserves ports 1336-1435, so the dev server needs a port other than 1420 (local `VITE_DEV_PORT` change, not for a PR).

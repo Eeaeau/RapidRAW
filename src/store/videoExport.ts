@@ -813,3 +813,13 @@ export const cancelVideoExport = () => {
   setExport({ status: 'cancelling' });
   invoke(Invokes.VideoCancelExport).catch(console.error);
 };
+
+// The preview and scopes render to the mastering peak chosen for a PQ export, not to what this display can show.
+// The display still clips what it cannot reproduce; the scope reads the full target range.
+let lastPreviewTarget: number | null | undefined;
+useVideoExportStore.subscribe((state) => {
+  const target = state.dynamicRange === 'pq' ? state.peakNits : null;
+  if (target === lastPreviewTarget) return;
+  lastPreviewTarget = target;
+  invoke(Invokes.SetPreviewTargetNits, { nits: target }).catch(console.error);
+});

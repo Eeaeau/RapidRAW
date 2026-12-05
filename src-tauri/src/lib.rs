@@ -679,6 +679,7 @@ pub fn run() {
             render::commands::update_wgpu_transform,
             render::commands::release_original_preview,
             platform::viewer_window::open_viewer_window,
+            render::gpu::display::set_preview_target_nits,
             platform::viewer_window::close_viewer_window,
             platform::viewer_window::set_viewer_view,
             platform::viewer_window::get_viewer_info,

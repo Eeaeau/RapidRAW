@@ -10,11 +10,11 @@ use crate::render::display_color::{
 };
 use crate::render::gpu::context::{GpuContext, current_gpu_context};
 use crate::render::gpu::processor::RenderOutputPrecision;
-use crate::render::hdr::Headroom;
+use crate::render::hdr::{Headroom, REFERENCE_WHITE_NITS};
 use crate::video::engine::look::Cutout;
 use std::num::NonZero;
 use std::path::Path;
-use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, OnceLock};
 use std::time::{Duration, Instant};
 use tauri::{Emitter, Manager};
@@ -1112,6 +1112,29 @@ static HDR_AVAILABLE: AtomicBool = AtomicBool::new(false);
 static DISPLAY_REFRESH_PENDING: AtomicBool = AtomicBool::new(false);
 static DISPLAY_REFRESH_REQUESTED_AT: AtomicU64 = AtomicU64::new(0);
 static FRAME_OUTPUT_REVISION: AtomicU64 = AtomicU64::new(0);
+/// Mastering peak (nits) the preview and scopes render to, as f32 bits. 0 follows the display's own headroom.
+static PREVIEW_TARGET_NITS: AtomicU32 = AtomicU32::new(0);
+
+fn preview_target_nits() -> Option<f32> {
+    let nits = f32::from_bits(PREVIEW_TARGET_NITS.load(Ordering::Acquire));
+    (nits.is_finite() && nits > REFERENCE_WHITE_NITS).then_some(nits)
+}
+
+/// Render the preview and scopes to a mastering peak instead of what the display can show. The display still clips what it
+/// cannot reproduce, so the scope reads the full target range. `None` goes back to following the display.
+#[tauri::command]
+pub fn set_preview_target_nits(nits: Option<f32>, app_handle: tauri::AppHandle) {
+    let bits = nits.filter(|n| n.is_finite() && *n > 0.0).unwrap_or(0.0).to_bits();
+    if PREVIEW_TARGET_NITS.swap(bits, Ordering::AcqRel) == bits {
+        return;
+    }
+    frame_output_changed();
+    if let Some(context) = current_gpu_context(&app_handle.state::<AppState>()) {
+        let (space, headroom) = frame_output(&context);
+        crate::platform::viewer_window::handle_display_changed(&app_handle, space, headroom);
+    }
+    let _ = app_handle.emit(DISPLAY_CHANGED_EVENT, ());
+}
 
 pub fn frame_output_revision() -> u64 {
     FRAME_OUTPUT_REVISION.load(Ordering::Acquire)
@@ -1321,8 +1344,9 @@ pub fn frame_output(context: &GpuContext) -> (OutputColorSpace, Headroom) {
         .unwrap_or_else(|e| e.into_inner())
         .as_ref()
         .map_or(OutputColorSpace::Srgb, WgpuDisplay::space);
-    let headroom = shared_headroom(context).map_or(Headroom::SDR, |limit| {
-        Headroom::from_stops(Headroom::MAX_STOPS).limited_to(limit)
+    let headroom = shared_headroom(context).map_or(Headroom::SDR, |limit| match preview_target_nits() {
+        Some(nits) => Headroom::from_stops((nits / REFERENCE_WHITE_NITS).log2()),
+        None => Headroom::from_stops(Headroom::MAX_STOPS).limited_to(limit),
     });
     (space, headroom)
 }
