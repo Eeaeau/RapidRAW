@@ -191,6 +191,7 @@ pub fn all_available_adjustments() -> HashSet<String> {
         "lutSize",
         "lutData",
         "lutIsSceneReferred",
+        "lutLogToLog",
         "glowAmount",
         "halationAmount",
         "flareAmount",

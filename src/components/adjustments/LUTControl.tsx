@@ -8,6 +8,7 @@ import { AnimatePresence, motion } from 'framer-motion';
 import { useContextMenu } from '../../context/ContextMenuContext';
 import { toast } from 'react-toastify';
 import Slider from '../ui/Slider';
+import Switch from '../ui/Switch';
 import { useEditorStore } from '../../store/useEditorStore';
 import { useSettingsStore } from '../../store/useSettingsStore';
 import { useHoverPreview, withLut } from '../../hooks/useEditorActions';
@@ -25,6 +26,8 @@ interface LUTControlProps {
   lutIntensity: number;
   onLutSelect: (path: string, isBuiltIn: boolean) => void;
   onIntensityChange: (intensity: number) => void;
+  logToLog: boolean;
+  onLogToLogChange: (logToLog: boolean) => void;
   onClear: () => void;
   onDragStateChange?: (isDragging: boolean) => void;
 }
@@ -55,13 +58,14 @@ const writeStringList = (key: string, values: string[]) => {
   }
 };
 
-
 export default function LUTControl({
   lutPath,
   lutName,
   lutIntensity,
   onLutSelect,
   onIntensityChange,
+  logToLog,
+  onLogToLogChange,
   onClear,
   onDragStateChange,
 }: LUTControlProps) {
@@ -105,7 +109,6 @@ export default function LUTControl({
       return next;
     });
   };
-
 
   const handleContextMenu = (event: React.MouseEvent, entry: LutEntry) => {
     if (entry.isBuiltIn) return;
@@ -504,6 +507,14 @@ export default function LUTControl({
                 onDragStateChange={onDragStateChange}
                 fillOrigin="min"
               />
+              <div className="mt-3">
+                <Switch
+                  label={t('ui.lut.logToLog')}
+                  tooltip={t('ui.lut.logToLogTooltip')}
+                  checked={logToLog}
+                  onChange={onLogToLogChange}
+                />
+              </div>
             </div>
           </motion.div>
         )}

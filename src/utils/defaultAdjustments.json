@@ -298,6 +298,7 @@
   "lutPath": null,
   "lutSize": 0,
   "lutIsSceneReferred": false,
+  "lutLogToLog": false,
   "masks": [],
   "monochromeEnabled": false,
   "monochromeFilm": "neutral",

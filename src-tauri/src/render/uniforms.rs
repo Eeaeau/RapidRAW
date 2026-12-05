@@ -658,7 +658,9 @@ fn get_global_adjustments_from_json(
                 0
             },
             js_adjustments["lutIntensity"].as_f64().unwrap_or(100.0) as f32 / 100.0,
-            if js_adjustments["lutIsSceneReferred"]
+            if js_adjustments["lutLogToLog"].as_bool().unwrap_or(false) {
+                2
+            } else if js_adjustments["lutIsSceneReferred"]
                 .as_bool()
                 .unwrap_or(false)
             {

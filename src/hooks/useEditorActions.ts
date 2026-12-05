@@ -133,6 +133,7 @@ export const withLut = (
   lutSize: lut.size ?? adjustments.lutSize,
   lutIntensity: adjustments.lutPath ? (adjustments.lutIntensity ?? 100) : 100,
   lutIsSceneReferred: lut.isBuiltIn,
+  lutLogToLog: false,
   activeTools: setToolActive(getActiveTools(adjustments), 'lut', true),
 });
 

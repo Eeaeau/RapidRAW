@@ -303,6 +303,10 @@ function EffectsPanel({
     setAdjustments((prev: Partial<Adjustments>) => ({ ...prev, lutIntensity: intensity }));
   };
 
+  const handleLutLogToLogChange = (logToLog: boolean) => {
+    setAdjustments((prev: Partial<Adjustments>) => ({ ...prev, lutLogToLog: logToLog }));
+  };
+
   const handleLutClear = () => {
     setAdjustments((prev: Partial<Adjustments>) => ({
       ...prev,
@@ -312,6 +316,7 @@ function EffectsPanel({
       lutSize: 0,
       lutIntensity: 100,
       lutIsSceneReferred: false,
+      lutLogToLog: false,
     }));
   };
 
@@ -1275,6 +1280,8 @@ function EffectsPanel({
                 lutIntensity={adjustments.lutIntensity ?? 100}
                 onLutSelect={handleLutSelect}
                 onIntensityChange={handleLutIntensityChange}
+                logToLog={adjustments.lutLogToLog === true}
+                onLogToLogChange={handleLutLogToLogChange}
                 onClear={handleLutClear}
                 onDragStateChange={onDragStateChange}
               />

@@ -137,6 +137,7 @@ export enum Effect {
   LutPath = 'lutPath',
   LutSize = 'lutSize',
   LutIsSceneReferred = 'lutIsSceneReferred',
+  LutLogToLog = 'lutLogToLog',
   VignetteAmount = 'vignetteAmount',
   VignetteCenterX = 'vignetteCenterX',
   VignetteCenterY = 'vignetteCenterY',
@@ -405,6 +406,7 @@ export interface Adjustments {
   lutPath?: string | null;
   lutSize?: number;
   lutIsSceneReferred?: boolean;
+  lutLogToLog?: boolean;
   masks: Array<MaskContainer>;
   monochromeEnabled: boolean;
   monochromeFilm: MonochromeFilm;
@@ -854,6 +856,7 @@ export const normalizeLoadedAdjustments = (loadedAdjustments: Adjustments): any 
     },
     baselineExposure: loadedAdjustments.baselineExposure ?? false,
     lutIsSceneReferred: loadedAdjustments.lutIsSceneReferred ?? false,
+    lutLogToLog: loadedAdjustments.lutLogToLog ?? false,
     flareAmount: loadedAdjustments.flareAmount ?? INITIAL_ADJUSTMENTS.flareAmount,
     glowAmount: loadedAdjustments.glowAmount ?? INITIAL_ADJUSTMENTS.glowAmount,
     halationAmount: loadedAdjustments.halationAmount ?? INITIAL_ADJUSTMENTS.halationAmount,
@@ -1057,6 +1060,7 @@ export const ADJUSTMENT_GROUPS: Record<string, AdjustmentGroup[]> = {
         Effect.LutSize,
         Effect.LutData,
         Effect.LutIsSceneReferred,
+        Effect.LutLogToLog,
       ],
     },
     {
@@ -1294,6 +1298,7 @@ export const ADJUSTMENT_SECTIONS: Sections = {
     Effect.LutPath,
     Effect.LutSize,
     Effect.LutIsSceneReferred,
+    Effect.LutLogToLog,
     Effect.VignetteAmount,
     Effect.VignetteFeather,
     Effect.VignetteMidpoint,

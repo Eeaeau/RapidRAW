@@ -365,6 +365,12 @@ fn linear_to_vlog(c: vec3<f32>) -> vec3<f32> {
     return select(high, low, safe_c <= vec3<f32>(0.01));
 }
 
+fn vlog_to_linear(v: vec3<f32>) -> vec3<f32> {
+    let low = (v - 0.125) / 5.6;
+    let high = pow(vec3<f32>(10.0), (v - 0.598206) / 0.241514) - 0.00873;
+    return max(select(high, low, v < vec3<f32>(0.181)), vec3<f32>(0.0));
+}
+
 fn rgb_to_hsv(c: vec3<f32>) -> vec3<f32> {
     let c_max = max(c.r, max(c.g, c.b));
     let c_min = min(c.r, min(c.g, c.b));
@@ -2053,6 +2059,15 @@ fn main(@builtin(global_invocation_id) id: vec3<u32>) {
             let uv_centered = (coord_f / full_dims_f - v_center) * 2.0;
             composite_rgb_linear = apply_vignette_at(composite_rgb_linear, uv_centered, aspect);
         }
+    }
+
+    // V-Log in, V-Log out looks run on the scene, before tone mapping. The LUT input and output are V-Log code values
+    // (full 0..1 domain); output decodes back to scene-linear, negatives clamp to 0, values above 1 are kept.
+    if (has_feature(F_LUT) && adjustments.global.has_lut == 1u && adjustments.global.lut_is_scene_referred == 2u) {
+        let log_in = linear_to_vlog(WORKING_TO_SRGB * composite_rgb_linear);
+        let log_out = sample_lut_tetrahedral(log_in, adjustments.global.lut_domain_min.xyz, adjustments.global.lut_domain_max.xyz);
+        let graded = SRGB_TO_WORKING * vlog_to_linear(log_out);
+        composite_rgb_linear = mix(composite_rgb_linear, graded, adjustments.global.lut_intensity);
     }
 
     let default_tonemapped = display_transform(composite_rgb_linear);

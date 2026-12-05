@@ -3077,6 +3077,8 @@
       "importFailed": "Failed to import LUTs",
       "importToFolder": "Import into this folder",
       "intensity": "Intensity",
+      "logToLog": "V-Log in, V-Log out",
+      "logToLogTooltip": "For looks that take V-Log in and give V-Log out. The look is applied to the scene before tone mapping, so it works on HDR and log footage.",
       "label": "LUT",
       "cameraLut": "Converts log footage. Choose it under Camera Log.",
       "noResults": "No LUTs match your search",
