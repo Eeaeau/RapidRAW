@@ -571,3 +571,99 @@ fn dji_log(sample: &[u8]) -> Option<CameraLog> {
         _ => None,
     }
 }
+
+
+/// Parity against an independent reference (tools/parity/vlog_pq_reference.py, written from Panasonic's V-Log / V-Gamut
+/// equations, BT.2020 and ST 2084). Regenerate the JSON with that script; `--check` verifies it is current.
+#[cfg(test)]
+mod parity {
+    use super::CameraLog;
+    use crate::decode::hdr_source::pq_from_nits;
+    use crate::render::hdr::{Headroom, REFERENCE_WHITE_NITS};
+    use serde_json::Value;
+
+    fn fixture() -> Value {
+        serde_json::from_str(include_str!("../../tests/fixtures/vlog_parity.json")).expect("fixture parses")
+    }
+
+    fn floats(value: &Value) -> Vec<f64> {
+        value.as_array().expect("array").iter().map(|v| v.as_f64().expect("number")).collect()
+    }
+
+    fn close(got: f64, want: f64, what: &str) {
+        let tolerance = 1e-4 * want.abs().max(1.0);
+        assert!((got - want).abs() <= tolerance, "{what}: got {got}, want {want}");
+    }
+
+    #[test]
+    fn vlog_decode_matches_the_reference_for_both_ranges() {
+        let data = fixture();
+        for case in data["vlog"].as_array().unwrap() {
+            let codes = floats(&case["codes"]);
+            let full = case["full_range"].as_bool().unwrap();
+            let want = floats(&case["working"]);
+            let expanded = floats(&case["input"]);
+            let input = [expanded[0] as f32, expanded[1] as f32, expanded[2] as f32];
+            let got = CameraLog::VLog.decoder(10, full)(input);
+            for c in 0..3 {
+                close(got[c] as f64, want[c], &format!("codes {codes:?} full={full} channel {c}"));
+            }
+        }
+    }
+
+    #[test]
+    fn a_limited_read_of_full_range_data_would_be_wrong() {
+        // Blender's reading of these files (README): the contrast case must differ from what RapidRAW decodes.
+        let data = fixture();
+        for case in data["blender_limited_read"].as_array().unwrap() {
+            let code = case["code"].as_f64().unwrap();
+            let wrong = case["scene"].as_f64().unwrap();
+            let right = case["correct_scene"].as_f64().unwrap();
+            let got = CameraLog::VLog.decoder(10, true)([code as f32 / 1023.0; 3]);
+            // the V-Gamut matrix keeps neutrals neutral, so compare the green channel's row sum of 1
+            let neutral = got.iter().sum::<f32>() as f64 / 3.0;
+            close(neutral, right, &format!("code {code}"));
+            assert!((wrong - right).abs() > 0.02 * right.abs().max(1e-3), "code {code}: contrast case too close to the right value");
+        }
+    }
+
+    #[test]
+    fn vgamut_matrix_matches_the_reference() {
+        let data = fixture();
+        let want: Vec<Vec<f64>> = data["vgamut_to_rec2020"].as_array().unwrap().iter().map(floats).collect();
+        let got = CameraLog::VLog.to_working();
+        for row in 0..3 {
+            for col in 0..3 {
+                // glam matrices are column-major
+                close(got.col(col)[row] as f64, want[row][col], &format!("matrix [{row}][{col}]"));
+            }
+        }
+    }
+
+    #[test]
+    fn pq_encode_matches_st2084() {
+        let data = fixture();
+        for point in data["pq"].as_array().unwrap() {
+            let nits = point["nits"].as_f64().unwrap();
+            close(pq_from_nits(nits as f32) as f64, point["pq"].as_f64().unwrap(), &format!("PQ at {nits} nits"));
+        }
+    }
+
+    #[test]
+    fn neutral_levels_land_on_the_expected_limited_range_codes() {
+        let data = fixture();
+        for (nits, code) in data["neutral_pq_limited10"].as_object().unwrap() {
+            let pq = pq_from_nits(nits.parse::<f32>().unwrap()) as f64;
+            let limited = (64.0 + 876.0 * pq).round();
+            assert_eq!(limited, code.as_f64().unwrap(), "{nits} nits");
+        }
+    }
+
+    #[test]
+    fn mastering_peaks_render_at_their_own_headroom() {
+        for nits in [1000.0_f32, 2000.0, 3000.0, 4000.0] {
+            let rendered = Headroom::from_peak_nits(nits).ratio() * REFERENCE_WHITE_NITS;
+            assert!((rendered - nits).abs() < 0.5, "{nits} nit target renders at {rendered}");
+        }
+    }
+}

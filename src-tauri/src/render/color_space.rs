@@ -544,9 +544,9 @@ pub fn with_shader_prelude(source: &str) -> String {
          const SRGB_TO_WORKING = {};\n\
          const WORKING_TO_OKLAB_LMS = {};\n\
          const OKLAB_LMS_TO_WORKING = {};\n\
-         const WORKING_TO_VGAMUT = {};
-\n         const VGAMUT_TO_WORKING = {};
-\n         const GAMUT_COMPRESSION_POWER: f32 = {:?};\n\
+         const WORKING_TO_VGAMUT = {};\n\
+         const VGAMUT_TO_WORKING = {};\n\
+         const GAMUT_COMPRESSION_POWER: f32 = {:?};\n\
          {}\n{}",
         wgsl_vec3(space.luma),
         wgsl_vec3(SRGB.luma().as_vec3()),
