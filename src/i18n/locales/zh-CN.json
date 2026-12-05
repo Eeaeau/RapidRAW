@@ -3209,6 +3209,7 @@
         "pq": "适用于 YouTube 和 HDR 电视。",
         "sdr": "在任何设备上播放效果一致。"
       },
+      "noHdrSource": "HDR 导出需要时间线上有带相机 Log 或 HDR 标记的素材。",
       "emptyTimeline": "时间线为空。",
       "exportVideos": "导出视频",
       "exported_one": "已导出 {{count}} 个视频",

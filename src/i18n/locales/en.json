@@ -3238,6 +3238,7 @@
         "sdr": "Plays the same everywhere."
       },
       "peakBrightness": "Peak Brightness",
+      "noHdrSource": "HDR export needs a clip with a camera log or an HDR tag on the timeline.",
       "peakHint": "Brightest level the HDR picture is mastered for. Pick what your display or audience can show.",
       "peakNits": "{{nits}} nits",
       "emptyTimeline": "The timeline is empty.",

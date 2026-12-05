@@ -608,19 +608,20 @@ export default function VideoExportSection({ target, output, notice, children }:
           </PanelSection>
         )}
 
-        {hasHdrSource && (
+        {
           <PanelSection title={t('video.export.sections.dynamicRange')}>
             <SegmentedControl
               options={DYNAMIC_RANGES.map((id) => ({
                 id,
                 label: t(`video.export.dynamicRange.${id}`),
                 tooltip: t(`video.export.dynamicRangeHint.${id}`),
-                disabled: id !== 'sdr' && hdrCodecs.length === 0,
+                disabled: id !== 'sdr' && (!hasHdrSource || hdrCodecs.length === 0),
               }))}
               value={settings.dynamicRange}
               disabled={busy}
               onChange={changeDynamicRange}
             />
+            {!hasHdrSource && <div className="mt-2 text-xs text-text-secondary">{t('video.export.noHdrSource')}</div>}
             {isHdr && settings.dynamicRange === 'pq' && (
               <div className="mt-2">
                 <FieldLabel>{t('video.export.peakBrightness')}</FieldLabel>
@@ -637,7 +638,7 @@ export default function VideoExportSection({ target, output, notice, children }:
               </div>
             )}
           </PanelSection>
-        )}
+        }
 
         <PanelSection title={t('video.export.sections.audio')}>
           <div className="grid grid-cols-2 gap-2">
