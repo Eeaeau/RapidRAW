@@ -454,6 +454,7 @@ pub fn video_settings(
         quality_scale: None,
         codec_tag: (info.codec == Codec::Hevc).then_some(*b"hvc1"),
         color: dynamic.color().tags(),
+        mastering_peak_nits: peak_nits.filter(|_| dynamic == Dynamic::Pq),
     }
 }
 
@@ -482,6 +483,7 @@ impl Intermediate {
             quality_scale: self.quality_scale.filter(|_| !info.hardware),
             codec_tag: None,
             color: self.color,
+            mastering_peak_nits: None,
         }
     }
 
@@ -550,4 +552,69 @@ pub fn audio_settings(
 #[tauri::command]
 pub async fn video_encoders() -> Result<Vec<EncoderInfo>, String> {
     blocking(available).await?
+}
+
+#[cfg(test)]
+mod mastering_tests {
+    use super::*;
+    use crate::video::libav::encode::{Muxer, OutputSpec, VideoInput};
+
+    /// Encodes a few PQ frames with the first working hardware 10-bit HEVC/AV1 encoder and checks the file carries the
+    /// requested mastering peak. Skipped (with a message) where no such encoder exists.
+    #[test]
+    fn pq_export_carries_mastering_display_peak() {
+        let Ok(libav) = libav::require() else {
+            eprintln!("skipped: FFmpeg not available");
+            return;
+        };
+        let mut found = None;
+        for codec in [Codec::Hevc, Codec::Av1] {
+            if let Ok(info) = select(codec, true, true) {
+                if info.hardware {
+                    found = Some(info);
+                    break;
+                }
+            }
+        }
+        let Some(info) = found else {
+            eprintln!("skipped: no hardware 10-bit encoder");
+            return;
+        };
+        let size = (256u32, 144u32);
+        let settings = video_settings(&info, Quality::Medium, Dynamic::Pq, 24.0, size, None, Some(2000.0));
+        let luma = (size.0 * size.1) as usize * 2;
+        let mut frame = vec![0u8; luma + luma / 2];
+        for sample in frame.chunks_exact_mut(2) {
+            sample.copy_from_slice(&(512u16 << 6).to_le_bytes());
+        }
+        let path = std::env::temp_dir().join(format!("rr_mastering_{}.mp4", std::process::id()));
+        let result = (|| -> Result<(), String> {
+            let mut muxer = Muxer::open(OutputSpec {
+                path: &path,
+                container: "mp4",
+                faststart: false,
+                creation_time: None,
+                video: &settings,
+                input: VideoInput {
+                    size,
+                    frame_rate: (24, 1),
+                    time_base: (1, 24),
+                    pixel_format: settings.pixel_format,
+                    rgb: false,
+                    filters: "",
+                },
+                audio: None,
+            })?;
+            for index in 0..8 {
+                muxer.write_video(&frame, index, None)?;
+            }
+            muxer.finish()
+        })();
+        let probed = result.and_then(|_| libav::probe::probe(&libav, &path));
+        let _ = std::fs::remove_file(&path);
+        let probed = probed.expect("encode and probe");
+        let nits = probed["streams"][0]["mastering_max_nits"].as_f64();
+        eprintln!("encoder {} mastering_max_nits {:?}", info.encoder, nits);
+        assert_eq!(nits, Some(2000.0));
+    }
 }

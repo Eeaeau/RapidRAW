@@ -49,6 +49,11 @@ pub struct AvUtil {
         unsafe extern "C" fn(sample_fmt: AVSampleFormat) -> ::std::os::raw::c_int,
     pub av_frame_alloc: unsafe extern "C" fn() -> *mut AVFrame,
     pub av_frame_free: unsafe extern "C" fn(frame: *mut *mut AVFrame),
+    pub av_frame_new_side_data: unsafe extern "C" fn(
+        frame: *mut AVFrame,
+        type_: AVFrameSideDataType,
+        size: usize,
+    ) -> *mut AVFrameSideData,
     pub av_frame_unref: unsafe extern "C" fn(frame: *mut AVFrame),
     pub av_frame_get_buffer: unsafe extern "C" fn(
         frame: *mut AVFrame,
@@ -180,6 +185,9 @@ impl AvUtil {
             .map(|sym| *sym)?;
         let av_frame_alloc = __library.get(b"av_frame_alloc\0").map(|sym| *sym)?;
         let av_frame_free = __library.get(b"av_frame_free\0").map(|sym| *sym)?;
+        let av_frame_new_side_data = __library
+            .get(b"av_frame_new_side_data\0")
+            .map(|sym| *sym)?;
         let av_frame_unref = __library.get(b"av_frame_unref\0").map(|sym| *sym)?;
         let av_frame_get_buffer = __library.get(b"av_frame_get_buffer\0").map(|sym| *sym)?;
         let av_frame_copy_props = __library.get(b"av_frame_copy_props\0").map(|sym| *sym)?;
@@ -250,6 +258,7 @@ impl AvUtil {
             av_get_bytes_per_sample,
             av_frame_alloc,
             av_frame_free,
+            av_frame_new_side_data,
             av_frame_unref,
             av_frame_get_buffer,
             av_frame_copy_props,
@@ -378,6 +387,14 @@ impl AvUtil {
     }
     pub unsafe fn av_frame_free(&self, frame: *mut *mut AVFrame) {
         (self.av_frame_free)(frame)
+    }
+    pub unsafe fn av_frame_new_side_data(
+        &self,
+        frame: *mut AVFrame,
+        type_: AVFrameSideDataType,
+        size: usize,
+    ) -> *mut AVFrameSideData {
+        (self.av_frame_new_side_data)(frame, type_, size)
     }
     pub unsafe fn av_frame_unref(&self, frame: *mut AVFrame) {
         (self.av_frame_unref)(frame)

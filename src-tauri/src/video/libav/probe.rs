@@ -129,6 +129,24 @@ impl Orientation {
     }
 }
 
+/// Maximum mastering luminance in nits from the stream's HDR10 mastering display side data, if present.
+pub fn mastering_max_nits(libav: &Libav, parameters: *const AVCodecParameters) -> Option<f64> {
+    unsafe {
+        let side = libav.codec.av_packet_side_data_get(
+            (*parameters).coded_side_data,
+            (*parameters).nb_coded_side_data,
+            AV_PKT_DATA_MASTERING_DISPLAY_METADATA,
+        );
+        // AVMasteringDisplayMetadata: 6 + 2 + 1 + 1 rationals (8 bytes each), then two flags.
+        if side.is_null() || (*side).size < 80 + 8 {
+            return None;
+        }
+        let max = std::ptr::read_unaligned(((*side).data as *const i32).add(18));
+        let den = std::ptr::read_unaligned(((*side).data as *const i32).add(19));
+        (den != 0).then(|| max as f64 / den as f64)
+    }
+}
+
 pub fn rotation(libav: &Libav, parameters: *const AVCodecParameters) -> Option<[i32; 9]> {
     unsafe {
         let side = libav.codec.av_packet_side_data_get(
@@ -183,6 +201,7 @@ fn stream_json(libav: &Libav, stream: *const AVStream) -> Value {
             "duration": seconds((*stream).duration, (*stream).time_base),
             "disposition": { "attached_pic": i32::from((*stream).disposition & ATTACHED_PIC != 0) },
             "side_data_list": side_data,
+            "mastering_max_nits": mastering_max_nits(libav, parameters),
         })
     }
 }

@@ -17,6 +17,13 @@ pub struct AvCodec {
         nb_sd: ::std::os::raw::c_int,
         type_: AVPacketSideDataType,
     ) -> *const AVPacketSideData,
+    pub av_packet_side_data_new: unsafe extern "C" fn(
+        psd: *mut *mut AVPacketSideData,
+        pnb_sd: *mut ::std::os::raw::c_int,
+        type_: AVPacketSideDataType,
+        size: usize,
+        flags: ::std::os::raw::c_int,
+    ) -> *mut AVPacketSideData,
     pub av_packet_alloc: unsafe extern "C" fn() -> *mut AVPacket,
     pub av_packet_free: unsafe extern "C" fn(pkt: *mut *mut AVPacket),
     pub av_packet_unref: unsafe extern "C" fn(pkt: *mut AVPacket),
@@ -87,6 +94,9 @@ impl AvCodec {
         let av_packet_side_data_get = __library
             .get(b"av_packet_side_data_get\0")
             .map(|sym| *sym)?;
+        let av_packet_side_data_new = __library
+            .get(b"av_packet_side_data_new\0")
+            .map(|sym| *sym)?;
         let av_packet_alloc = __library.get(b"av_packet_alloc\0").map(|sym| *sym)?;
         let av_packet_free = __library.get(b"av_packet_free\0").map(|sym| *sym)?;
         let av_packet_unref = __library.get(b"av_packet_unref\0").map(|sym| *sym)?;
@@ -123,6 +133,7 @@ impl AvCodec {
             avcodec_find_encoder_by_name,
             avcodec_get_hw_config,
             av_packet_side_data_get,
+            av_packet_side_data_new,
             av_packet_alloc,
             av_packet_free,
             av_packet_unref,
@@ -175,6 +186,16 @@ impl AvCodec {
         type_: AVPacketSideDataType,
     ) -> *const AVPacketSideData {
         (self.av_packet_side_data_get)(sd, nb_sd, type_)
+    }
+    pub unsafe fn av_packet_side_data_new(
+        &self,
+        psd: *mut *mut AVPacketSideData,
+        pnb_sd: *mut ::std::os::raw::c_int,
+        type_: AVPacketSideDataType,
+        size: usize,
+        flags: ::std::os::raw::c_int,
+    ) -> *mut AVPacketSideData {
+        (self.av_packet_side_data_new)(psd, pnb_sd, type_, size, flags)
     }
     pub unsafe fn av_packet_alloc(&self) -> *mut AVPacket {
         (self.av_packet_alloc)()

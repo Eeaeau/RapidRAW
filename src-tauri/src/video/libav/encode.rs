@@ -29,6 +29,33 @@ pub struct ColorTags {
     pub matrix: &'static str,
 }
 
+/// libavutil's AVMasteringDisplayMetadata: display_primaries[R,G,B][x,y], white_point[x,y], min and max luminance.
+#[repr(C)]
+#[derive(Clone, Copy)]
+struct MasteringDisplay {
+    display_primaries: [[AVRational; 2]; 3],
+    white_point: [AVRational; 2],
+    min_luminance: AVRational,
+    max_luminance: AVRational,
+    has_primaries: c_int,
+    has_luminance: c_int,
+}
+
+impl MasteringDisplay {
+    /// BT.2020 primaries, D65 white, 0.0001 nit black, `peak` nits white (SMPTE ST 2086 as carried by HDR10).
+    fn hdr10(peak: f32) -> Self {
+        let chroma = |x: f64, y: f64| [rational((x * 50_000.0).round() as i32, 50_000), rational((y * 50_000.0).round() as i32, 50_000)];
+        Self {
+            display_primaries: [chroma(0.708, 0.292), chroma(0.170, 0.797), chroma(0.131, 0.046)],
+            white_point: chroma(0.3127, 0.3290),
+            min_luminance: rational(1, 10_000),
+            max_luminance: rational((peak.max(1.0) as f64 * 10_000.0).round() as i32, 10_000),
+            has_primaries: 1,
+            has_luminance: 1,
+        }
+    }
+}
+
 #[derive(Clone, Debug)]
 pub struct VideoSettings {
     pub encoder: String,
@@ -38,6 +65,9 @@ pub struct VideoSettings {
     pub quality_scale: Option<i32>,
     pub codec_tag: Option<[u8; 4]>,
     pub color: ColorTags,
+    /// HDR10 mastering display peak in nits. Written as mastering display metadata on the stream and on every frame
+    /// (hardware encoders read the frame side data); the primaries are BT.2020 with a D65 white point.
+    pub mastering_peak_nits: Option<f32>,
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -78,6 +108,7 @@ struct VideoEncoder {
     size: (c_int, c_int),
     colorspace: AVColorSpace,
     range: AVColorRange,
+    mastering: Option<MasteringDisplay>,
 }
 
 struct EncoderInput {
@@ -223,6 +254,21 @@ fn configure_video(
         }
         if global_header {
             (*c).flags |= FLAG_GLOBAL_HEADER;
+        }
+        if let Some(peak) = settings.mastering_peak_nits {
+            // Stream-level mastering display, which the MP4 and MKV muxers write as mdcv and Colour elements. A failure
+            // to allocate it only costs the metadata.
+            let metadata = MasteringDisplay::hdr10(peak);
+            let side = libav.codec.av_packet_side_data_new(
+                &mut (*c).coded_side_data,
+                &mut (*c).nb_coded_side_data,
+                AV_PKT_DATA_MASTERING_DISPLAY_METADATA,
+                std::mem::size_of::<MasteringDisplay>(),
+                0,
+            );
+            if !side.is_null() {
+                ptr::write((*side).data.cast::<MasteringDisplay>(), metadata);
+            }
         }
     }
     let mut options = Dictionary::default();
@@ -461,6 +507,25 @@ impl Muxer {
                 return Ok(());
             }
             libav.check(pulled, "Could not convert a video frame")?;
+            if let Some(metadata) = self.video.mastering {
+                // Hardware encoders (QSV, VAAPI, AMF, NVENC) read the mastering display from the frame, and AMF only when
+                // the frame itself is tagged PQ, so the frame carries the codec's colour tags as well.
+                unsafe {
+                    let frame = self.video.filtered.0;
+                    let codec = self.video.codec.0;
+                    (*frame).color_primaries = (*codec).color_primaries;
+                    (*frame).color_trc = (*codec).color_trc;
+                    (*frame).colorspace = (*codec).colorspace;
+                    let side = libav.util.av_frame_new_side_data(
+                        frame,
+                        AV_FRAME_DATA_MASTERING_DISPLAY_METADATA,
+                        std::mem::size_of::<MasteringDisplay>(),
+                    );
+                    if !side.is_null() {
+                        ptr::write((*side).data.cast::<MasteringDisplay>(), metadata);
+                    }
+                }
+            }
             let sent = unsafe {
                 libav
                     .codec
@@ -636,6 +701,7 @@ fn open_video(
         size,
         colorspace,
         range,
+        mastering: spec.video.mastering_peak_nits.map(MasteringDisplay::hdr10),
     })
 }
 
