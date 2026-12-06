@@ -430,7 +430,23 @@ export default function LUTControl({
   })();
 
   // Prev/next follow what the list shows, top to bottom, and skip looks that are locked as camera conversions.
-  const displayOrder = [...favoriteLuts, ...recentLuts, ...builtInLuts, ...customFolders.flatMap(([, group]) => group)];
+  // Recents are left out of the order: stepping adds the chosen look to them, which would reorder the list while stepping.
+  const steppable = (entry: LutEntry) => !favoritePaths.has(entry.path);
+  const displayOrder = [
+    ...favoriteLuts,
+    ...filteredEntries.filter((entry) => steppable(entry) && entry.isBuiltIn),
+    ...Array.from(
+      filteredEntries
+        .filter((entry) => steppable(entry) && !entry.isBuiltIn)
+        .reduce((groups, entry) => {
+          const key = entry.folder?.trim() || '';
+          groups.set(key, [...(groups.get(key) ?? []), entry]);
+          return groups;
+        }, new Map<string, LutEntry[]>()),
+    )
+      .sort(([a], [b]) => a.localeCompare(b))
+      .flatMap(([, group]) => group),
+  ];
   const stepLut = (direction: 1 | -1) => {
     const usable = displayOrder.filter((entry) => !isLocked(entry) || entry.path === lutPath);
     if (usable.length === 0) return;

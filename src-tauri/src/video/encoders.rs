@@ -642,11 +642,12 @@ mod mastering_tests {
         for sample in frame.chunks_exact_mut(2) {
             sample.copy_from_slice(&(512u16 << 6).to_le_bytes());
         }
-        let path = std::env::temp_dir().join(format!("rr_mastering_{}.mp4", std::process::id()));
+        let extension = std::env::var("RR_TEST_CONTAINER").unwrap_or_else(|_| "mp4".into());
+        let path = std::env::temp_dir().join(format!("rr_mastering_{}.{}", std::process::id(), extension));
         let result = (|| -> Result<(), String> {
             let mut muxer = Muxer::open(OutputSpec {
                 path: &path,
-                container: "mp4",
+                container: if extension == "mkv" { "matroska" } else { "mp4" },
                 faststart: false,
                 creation_time: None,
                 video: &settings,
@@ -676,6 +677,10 @@ mod mastering_tests {
         eprintln!("encoder {} mastering_max_nits {:?}", info.encoder, nits);
         assert_eq!(nits, Some(2000.0));
         // code 512 (all 512<<6 samples) is mid grey in PQ; MaxCLL equals MaxFALL for a flat frame
+        if extension == "mkv" {
+            // Matroska writes its colour element in the header, before the light levels are known: mastering data only.
+            return;
+        }
         let light = &probed["streams"][0]["content_light"];
         eprintln!("content light {light}");
         let (cll, fall) = (light["max_cll"].as_u64().unwrap(), light["max_fall"].as_u64().unwrap());
