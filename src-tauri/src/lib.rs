@@ -668,6 +668,7 @@ pub fn run() {
             adjustments::lut_processing::list_luts,
             adjustments::lut_processing::import_luts,
             adjustments::lut_processing::remove_lut,
+            adjustments::lut_processing::move_luts,
             adjustments::lut_processing::generate_lut_previews,
             library::presets::fetch_community_presets,
             library::presets::generate_all_community_previews,

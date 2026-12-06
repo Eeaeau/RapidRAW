@@ -951,6 +951,107 @@ pub fn import_luts(
     list_luts(app_handle)
 }
 
+/// Moves LUT files already in the library into `folder` (the library root for `None`). Paths outside the library are
+/// refused. Returns (old path, new path) for every file moved, so callers can follow favourites and the current look.
+pub fn move_luts_in_dir(
+    dir: &Path,
+    paths: &[String],
+    folder: Option<&str>,
+) -> anyhow::Result<Vec<(String, String)>> {
+    let root = strip_verbatim(dir);
+    let destination_dir = match folder {
+        Some(folder) if !folder.trim().is_empty() => root.join(sanitize_lut_folder(folder)?),
+        _ => root.clone(),
+    };
+    let mut moved = Vec::new();
+    for path in paths {
+        let source = strip_verbatim(Path::new(path));
+        if !source.starts_with(&root) || !source.is_file() {
+            return Err(anyhow!("'{}' is not a LUT in the library", path));
+        }
+        if source.parent() == Some(destination_dir.as_path()) {
+            continue;
+        }
+        create_dir_all(&destination_dir)?;
+        let stem = source.file_stem().and_then(|s| s.to_str()).unwrap_or("LUT");
+        let extension = source.extension().and_then(|s| s.to_str()).unwrap_or("cube");
+        let target = unique_destination(&destination_dir, stem, extension);
+        std::fs::rename(&source, &target)?;
+        // drop folders the move left empty (never the library root)
+        let mut parent = source.parent().map(Path::to_path_buf);
+        while let Some(folder) = parent {
+            if folder == root || !folder.starts_with(&root) || std::fs::remove_dir(&folder).is_err() {
+                break;
+            }
+            parent = folder.parent().map(Path::to_path_buf);
+        }
+        moved.push((path.clone(), target.to_string_lossy().to_string()));
+    }
+    Ok(moved)
+}
+
+#[derive(serde::Serialize)]
+pub struct MovedLuts {
+    pub moved: Vec<(String, String)>,
+    pub entries: Vec<LutEntry>,
+}
+
+#[tauri::command]
+pub fn move_luts(
+    app_handle: AppHandle,
+    paths: Vec<String>,
+    folder: Option<String>,
+) -> Result<MovedLuts, String> {
+    let data_dir = app_handle.path().app_data_dir().map_err(|e| e.to_string())?;
+    let luts_dir = get_luts_dir(&data_dir).map_err(|e| e.to_string())?;
+    let moved = move_luts_in_dir(&luts_dir, &paths, folder.as_deref()).map_err(|e| e.to_string())?;
+    let state = app_handle.state::<AppState>();
+    for cache in [&state.lut_cache, &state.swatch_lut_cache] {
+        let mut cache = cache.lock().unwrap_or_else(|e| e.into_inner());
+        for (from, _) in &moved {
+            cache.remove(from);
+        }
+    }
+    Ok(MovedLuts { moved, entries: list_luts(app_handle)? })
+}
+
+#[cfg(test)]
+mod move_tests {
+    use super::*;
+
+    #[test]
+    fn moves_between_folders_and_cleans_up() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path();
+        std::fs::write(root.join("a.cube"), "x").unwrap();
+        std::fs::create_dir(root.join("old")).unwrap();
+        std::fs::write(root.join("old").join("b.cube"), "x").unwrap();
+        std::fs::write(root.join("old").join("a.cube"), "y").unwrap();
+        let a = root.join("a.cube").to_string_lossy().to_string();
+        let ob = root.join("old").join("b.cube").to_string_lossy().to_string();
+        let oa = root.join("old").join("a.cube").to_string_lossy().to_string();
+
+        let moved = move_luts_in_dir(root, &[a, ob.clone()], Some("Film/Warm")).unwrap();
+        assert_eq!(moved.len(), 2);
+        assert!(root.join("Film").join("Warm").join("a.cube").is_file());
+        assert!(root.join("Film").join("Warm").join("b.cube").is_file());
+        assert!(root.join("old").join("a.cube").is_file(), "untouched file stays");
+
+        // a name clash gets a suffix, and emptied folders are removed
+        let moved = move_luts_in_dir(root, &[oa], Some("Film/Warm")).unwrap();
+        assert!(moved[0].1.contains("a (1).cube"));
+        assert!(!root.join("old").exists());
+
+        // back to the root; outside paths and traversal are refused
+        move_luts_in_dir(root, &[root.join("Film").join("Warm").join("b.cube").to_string_lossy().to_string()], None).unwrap();
+        assert!(root.join("b.cube").is_file());
+        let outside = tempfile::tempdir().unwrap();
+        std::fs::write(outside.path().join("c.cube"), "x").unwrap();
+        assert!(move_luts_in_dir(root, &[outside.path().join("c.cube").to_string_lossy().to_string()], None).is_err());
+        assert!(move_luts_in_dir(root, &[], Some("../escape")).is_err());
+    }
+}
+
 #[tauri::command]
 pub fn open_luts_folder(app_handle: AppHandle) -> Result<(), String> {
     let data_dir = app_handle

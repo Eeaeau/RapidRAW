@@ -8,6 +8,8 @@ import {
   ChevronLeft,
   ChevronRight,
   FolderOpen,
+  CheckSquare,
+  FolderInput,
   LayoutGrid,
   ListOrdered,
   ImageOff,
@@ -108,6 +110,12 @@ export default function LUTControl({
   });
   const [large, setLarge] = useState(() => localStorage.getItem(LARGE_KEY) === '1');
   const [category, setCategory] = useState<string | null>(null);
+  const [selectMode, setSelectMode] = useState(false);
+  const [selected, setSelected] = useState<Set<string>>(new Set());
+  const [lastClicked, setLastClicked] = useState<string | null>(null);
+  const [moveOpen, setMoveOpen] = useState(false);
+  const [newFolder, setNewFolder] = useState('');
+  const [confirmRemove, setConfirmRemove] = useState(false);
   const previewSize = large ? PREVIEW_SIZE_LARGE : PREVIEW_SIZE;
   const gridClass = large ? 'grid grid-cols-2 gap-2' : 'grid grid-cols-3 gap-2';
   const [previews, setPreviews] = useState<Record<string, string | null>>({});
@@ -396,7 +404,11 @@ export default function LUTControl({
     hoverPreview.show((adjustments) => withLut(adjustments, entry));
   };
 
-  const handleSwatchClick = (entry: LutEntry) => {
+  const handleSwatchClick = (entry: LutEntry, event?: React.MouseEvent) => {
+    if (selectMode) {
+      toggleSelected(entry, event?.shiftKey ?? false);
+      return;
+    }
     if (isLocked(entry)) return;
     hoverPreview.show(null);
     if (entry.path === lutPath) {
@@ -428,6 +440,101 @@ export default function LUTControl({
     });
     return Array.from(groups.entries()).sort(([a], [b]) => a.localeCompare(b));
   })();
+
+  const toggleSelected = (entry: LutEntry, range: boolean) => {
+    setConfirmRemove(false);
+    setSelected((previous) => {
+      const next = new Set(previous);
+      if (range && lastClicked) {
+        const from = displayOrder.findIndex((item) => item.path === lastClicked);
+        const to = displayOrder.findIndex((item) => item.path === entry.path);
+        if (from >= 0 && to >= 0) {
+          displayOrder.slice(Math.min(from, to), Math.max(from, to) + 1).forEach((item) => next.add(item.path));
+          return next;
+        }
+      }
+      if (next.has(entry.path)) next.delete(entry.path);
+      else next.add(entry.path);
+      return next;
+    });
+    setLastClicked(entry.path);
+  };
+
+  const exitSelectMode = () => {
+    setSelectMode(false);
+    setSelected(new Set());
+    setMoveOpen(false);
+    setConfirmRemove(false);
+  };
+
+  const selectedEntries = entries.filter((entry) => selected.has(entry.path));
+  const selectedCustom = selectedEntries.filter((entry) => !entry.isBuiltIn);
+
+  const bulkFavorite = () => {
+    const allFavorite = selectedEntries.every((entry) => favorites.has(entry.path));
+    setFavorites((previous) => {
+      const next = new Set(previous);
+      selectedEntries.forEach((entry) => (allFavorite ? next.delete(entry.path) : next.add(entry.path)));
+      writeStringList(FAVORITES_KEY, Array.from(next));
+      return next;
+    });
+  };
+
+  const moveSelected = async (folder: string | null) => {
+    try {
+      const result = await invoke<{ moved: Array<[string, string]>; entries: LutEntry[] }>('move_luts', {
+        paths: selectedCustom.map((entry) => entry.path),
+        folder,
+      });
+      const renamed = new Map(result.moved);
+      const follow = (paths: string[]) => paths.map((path) => renamed.get(path) ?? path);
+      setFavorites((previous) => {
+        const next = new Set(follow(Array.from(previous)));
+        writeStringList(FAVORITES_KEY, Array.from(next));
+        return next;
+      });
+      setRecent((previous) => {
+        const next = follow(previous);
+        writeStringList(RECENT_KEY, next);
+        return next;
+      });
+      previewCache.current.clear();
+      setPreviews({});
+      setVisiblePaths(new Set());
+      setEntries(result.entries);
+      const current = lutPath ? renamed.get(lutPath) : undefined;
+      if (current) onLutSelect(current, false);
+      setSelected(new Set(follow(Array.from(selected))));
+      setMoveOpen(false);
+      setNewFolder('');
+    } catch (err) {
+      console.error('Failed to move LUTs:', err);
+      toast.error(String(err));
+    }
+  };
+
+  const removeSelected = async () => {
+    if (!confirmRemove) {
+      setConfirmRemove(true);
+      return;
+    }
+    try {
+      let list: LutEntry[] | null = null;
+      for (const entry of selectedCustom) {
+        list = await invoke<LutEntry[]>('remove_lut', { path: entry.path });
+        forgetCameraLut(entry.path);
+        if (entry.path === lutPath) onClear();
+      }
+      if (list) setEntries(list);
+      previewCache.current.clear();
+      setPreviews({});
+      setVisiblePaths(new Set());
+      exitSelectMode();
+    } catch (err) {
+      console.error('Failed to remove LUTs:', err);
+      toast.error(String(err));
+    }
+  };
 
   // Prev/next follow what the list shows, top to bottom, and skip looks that are locked as camera conversions.
   // Recents are left out of the order: stepping adds the chosen look to them, which would reorder the list while stepping.
@@ -472,7 +579,7 @@ export default function LUTControl({
         <button
           onMouseEnter={() => handleSwatchHover(entry)}
           onMouseLeave={hoverPreview.leave}
-          onClick={() => handleSwatchClick(entry)}
+          onClick={(event) => handleSwatchClick(entry, event)}
           onContextMenu={entry.isBuiltIn ? undefined : (e) => handleContextMenu(e, entry)}
           aria-disabled={locked}
           className={`w-full flex flex-col rounded-md overflow-hidden bg-bg-tertiary border-2 transition-colors text-left ${
@@ -497,6 +604,14 @@ export default function LUTControl({
           </div>
           <span className="w-full px-1.5 py-1 text-[10px] leading-3 text-text-secondary truncate">{entry.name}</span>
         </button>
+        {selectMode && (
+          <div
+            className={clsx(
+              'absolute top-1 left-1 z-10 w-4 h-4 rounded border-2 pointer-events-none',
+              selected.has(entry.path) ? 'bg-accent border-accent' : 'bg-black/45 border-white/70',
+            )}
+          />
+        )}
         <button
           type="button"
           onClick={(event) => {
@@ -715,6 +830,101 @@ export default function LUTControl({
                   >
                     <LayoutGrid size={14} />
                   </button>
+                  <button
+                    onClick={() => (selectMode ? exitSelectMode() : setSelectMode(true))}
+                    className={clsx(
+                      'p-1 rounded-md bg-bg-tertiary transition-colors hover:text-accent',
+                      selectMode ? 'text-accent' : 'text-text-secondary',
+                    )}
+                    data-tooltip={t('ui.lut.selectMode')}
+                    aria-label={t('ui.lut.selectMode')}
+                  >
+                    <CheckSquare size={14} />
+                  </button>
+                </div>
+              )}
+
+              {selectMode && (
+                <div className="rounded-md bg-bg-tertiary p-2 space-y-2">
+                  <div className="flex items-center justify-between text-xs text-text-secondary">
+                    <span>{t('ui.lut.selectedCount', { count: selected.size })}</span>
+                    <button
+                      onClick={() => setSelected(new Set(displayOrder.map((entry) => entry.path)))}
+                      className="hover:text-accent transition-colors"
+                    >
+                      {t('ui.lut.selectAll')}
+                    </button>
+                  </div>
+                  {selected.size > 0 && (
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      <button
+                        onClick={bulkFavorite}
+                        className="flex items-center gap-1 px-2 py-1 rounded-md bg-surface text-xs text-text-primary hover:text-accent transition-colors"
+                      >
+                        <Star size={12} />
+                        {t('ui.lut.favoriteSelected')}
+                      </button>
+                      {selectedCustom.length > 0 && (
+                        <>
+                          <button
+                            onClick={() => setMoveOpen((open) => !open)}
+                            className="flex items-center gap-1 px-2 py-1 rounded-md bg-surface text-xs text-text-primary hover:text-accent transition-colors"
+                          >
+                            <FolderInput size={12} />
+                            {t('ui.lut.moveSelected')}
+                          </button>
+                          <button
+                            onClick={removeSelected}
+                            className="flex items-center gap-1 px-2 py-1 rounded-md bg-surface text-xs text-red-400 hover:text-red-300 transition-colors"
+                          >
+                            <Trash2 size={12} />
+                            {confirmRemove
+                              ? t('ui.lut.confirmRemove', { count: selectedCustom.length })
+                              : t('ui.lut.removeLut')}
+                          </button>
+                        </>
+                      )}
+                    </div>
+                  )}
+                  {moveOpen && selectedCustom.length > 0 && (
+                    <div className="space-y-1.5">
+                      <div className="flex flex-wrap gap-1.5">
+                        <button
+                          onClick={() => moveSelected(null)}
+                          className="px-2 py-1 rounded-md bg-surface text-xs text-text-primary hover:text-accent transition-colors"
+                        >
+                          {t('ui.lut.uncategorized')}
+                        </button>
+                        {categories.map((name) => (
+                          <button
+                            key={name}
+                            onClick={() => moveSelected(name)}
+                            className="px-2 py-1 rounded-md bg-surface text-xs text-text-primary hover:text-accent transition-colors"
+                          >
+                            {name}
+                          </button>
+                        ))}
+                      </div>
+                      <div className="flex gap-1.5">
+                        <input
+                          value={newFolder}
+                          onChange={(e) => setNewFolder(e.target.value)}
+                          onKeyDown={(e) => {
+                            if (e.key === 'Enter' && newFolder.trim()) void moveSelected(newFolder.trim());
+                          }}
+                          placeholder={t('ui.lut.newFolder')}
+                          className="flex-1 min-w-0 bg-surface text-text-primary text-xs rounded-md px-2 py-1 focus:outline-none focus:ring-1 focus:ring-accent"
+                        />
+                        <button
+                          disabled={!newFolder.trim()}
+                          onClick={() => moveSelected(newFolder.trim())}
+                          className="px-2 py-1 rounded-md bg-surface text-xs text-text-primary hover:text-accent disabled:opacity-40 transition-colors"
+                        >
+                          {t('ui.lut.create')}
+                        </button>
+                      </div>
+                    </div>
+                  )}
                 </div>
               )}
 
