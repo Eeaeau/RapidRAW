@@ -4,6 +4,7 @@ import { Adjustments, BasicAdjustment } from '../../utils/adjustments';
 import { useState, useMemo, memo } from 'react';
 import { useTranslation } from 'react-i18next';
 import { areSectionPropsEqual } from '../../utils/adjustments';
+import { useVideoKind } from '../../store/videoIntegration';
 
 interface BasicAdjustmentsProps {
   adjustments: Adjustments;
@@ -132,7 +133,9 @@ function BasicAdjustments({
     }));
   };
 
-  const hideTonemapper = isForMask || appSettings?.tonemapperOverrideEnabled;
+  // strips in a project are always tone mapped with ACES 2.0, and a tone mapper on an adjustment layer would map twice
+  const inProject = useVideoKind() === 'project';
+  const hideTonemapper = isForMask || appSettings?.tonemapperOverrideEnabled || inProject;
 
   return (
     <div>

@@ -33,6 +33,9 @@ use crate::render::gpu::processor::RenderOutputPrecision;
 use crate::render::hdr::Headroom;
 use crate::render::image_processing::downscale_f32_image;
 use crate::render::options::{RenderOptions, resolve_render_options};
+
+/// `tonemapper_mode` of ACES 2.0 in the main shader.
+const TONEMAPPER_ACES: u32 = 2;
 use crate::render::source::{Frame, SourceTransform};
 use crate::video::camera_log::camera_input;
 use crate::video::compose::{self, BlendMode, Coverage, LayerPass, Placement, TextEdge};
@@ -2370,7 +2373,14 @@ impl Engine {
                     && is_raw_file(Path::new(
                         &*parse_virtual_path(look_path).0.to_string_lossy(),
                     ));
-                let options = self.options(frame, is_raw);
+                // Every strip is tone mapped with ACES 2.0, whatever its look says: strips are composited as display
+                // pictures, so one transform for all of them keeps the blend consistent. Adjustment layers are not
+                // overridden (they would map the picture twice).
+                let options = RenderOptions {
+                    tonemapper_override: Some(TONEMAPPER_ACES),
+                    non_raw_tonemapper_override: Some(TONEMAPPER_ACES),
+                    ..self.options(frame, is_raw)
+                };
                 let neutral_look = Look {
                     json: Value::Null,
                     hash: 0,
