@@ -43,6 +43,11 @@ const ToneMapperSwitch = ({
         label: t('adjustments.basic.mappers.agx'),
         tooltip: t('adjustments.basic.mappers.agxDesc'),
       },
+      {
+        id: 'aces',
+        label: t('adjustments.basic.mappers.aces'),
+        tooltip: t('adjustments.basic.mappers.acesDesc'),
+      },
     ],
     [t],
   );
@@ -123,7 +128,7 @@ function BasicAdjustments({
   const handleToneMapperChange = (mapper: string) => {
     setAdjustments((prev: Partial<Adjustments>) => ({
       ...prev,
-      toneMapper: mapper as 'basic' | 'agx',
+      toneMapper: mapper as 'basic' | 'agx' | 'aces',
     }));
   };
 

@@ -17,7 +17,7 @@ type SpecializedPipelines =
 
 pub const ALL_SHADER_FEATURES: u32 = u32::MAX;
 #[cfg(test)]
-pub const SHADER_FEATURES: [u32; 13] = [
+pub const SHADER_FEATURES: [u32; 14] = [
     F_HSL,
     F_MASKS,
     F_SHARPEN,
@@ -31,6 +31,7 @@ pub const SHADER_FEATURES: [u32; 13] = [
     F_MONOCHROME,
     F_FRAME_VIEW,
     F_GRAIN_SHIFT,
+    F_ACES,
 ];
 
 const F_HSL: u32 = 2;
@@ -58,6 +59,8 @@ const F_MONOCHROME: u32 = 2048;
 const F_FRAME_VIEW: u32 = 4096;
 
 const F_GRAIN_SHIFT: u32 = 8192;
+
+const F_ACES: u32 = 16384;
 
 pub fn guided_needs(adjustments: &AllAdjustments) -> GuidedNeeds {
     let features = shader_features(adjustments);
@@ -106,6 +109,7 @@ pub fn shader_features(adjustments: &AllAdjustments) -> u32 {
         g.chromatic_aberration_red_cyan != 0.0 || g.chromatic_aberration_blue_yellow != 0.0,
     );
     set(F_AGX, g.tonemapper_mode == 1);
+    set(F_ACES, g.tonemapper_mode == 2);
     set(F_MONOCHROME, g.monochrome.enabled == 1);
     set(
         F_FRAME_VIEW,
@@ -503,6 +507,17 @@ impl GpuPipelines {
                 count: None,
             });
         }
+
+        bind_group_layout_entries.push(wgpu::BindGroupLayoutEntry {
+            binding: 15 + MAX_MASK_BINDINGS,
+            visibility: wgpu::ShaderStages::COMPUTE,
+            ty: wgpu::BindingType::Texture {
+                sample_type: wgpu::TextureSampleType::Float { filterable: true },
+                view_dimension: wgpu::TextureViewDimension::D3,
+                multisampled: false,
+            },
+            count: None,
+        });
 
         let main_bgl = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
             label: Some("Main BGL"),

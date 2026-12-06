@@ -776,7 +776,11 @@ fn get_global_adjustments_from_json(
         lut_intensity,
 
         tonemapper_mode: tonemapper_override
-            .unwrap_or_else(|| if tone_mapper == "agx" { 1 } else { 0 }),
+            .unwrap_or_else(|| match tone_mapper {
+            "agx" => 1,
+            "aces" => 2,
+            _ => 0,
+        }),
         lut_is_scene_referred,
         vignette_center_x: get_val("vignette", "vignetteCenterX", 1.0, Some(0.5)),
         vignette_center_y: get_val("vignette", "vignetteCenterY", 1.0, Some(0.5)),

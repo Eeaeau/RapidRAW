@@ -236,6 +236,7 @@ const HSL_RANGES: array<HslRange, 8> = array<HslRange, 8>(
 @group(0) @binding(13) var tone_base_texture: texture_2d<f32>;
 @group(0) @binding(14) var haze_texture: texture_2d<f32>;
 @group(0) @binding(15) var airlight_texture: texture_2d<f32>;
+@group(0) @binding(16) var aces_texture: texture_3d<f32>;
 
 const GF_LUMA_FLOOR: f32 = 1.0e-4;
 const HZ_OMEGA: f32 = 0.95;
@@ -345,6 +346,7 @@ const F_VIGNETTE: u32 = 128u;
 const F_LUT: u32 = 256u;
 const F_CA: u32 = 512u;
 const F_AGX: u32 = 1024u;
+const F_ACES: u32 = 16384u;
 const F_MONOCHROME: u32 = 2048u;
 const F_FRAME_VIEW: u32 = 4096u;
 const F_GRAIN_SHIFT: u32 = 8192u;
@@ -1619,6 +1621,48 @@ fn agx_full_transform(color_in: vec3<f32>) -> vec3<f32> {
     return display_encode(AGX_RENDERING_TO_WORKING * agx_tonemap(rendering));
 }
 
+// ACES 2.0 output transform baked by tools/aces/bake_aces2.py into five tables stacked along the blue axis.
+const ACES_LO: f32 = -14.0;
+const ACES_HI: f32 = 7.0;
+const ACES_SIZE: f32 = 65.0;
+const ACES_TABLES: f32 = 5.0;
+
+fn aces_table_peak(i: i32) -> f32 {
+    switch (i) {
+        case 0: { return 100.0; }
+        case 1: { return 500.0; }
+        case 2: { return 1000.0; }
+        case 3: { return 2000.0; }
+        default: { return 4000.0; }
+    }
+}
+
+fn aces_sample(shaped: vec3<f32>, table: i32) -> vec3<f32> {
+    let uv = (shaped * (ACES_SIZE - 1.0) + 0.5) / ACES_SIZE;
+    let z = (f32(table) * ACES_SIZE + shaped.z * (ACES_SIZE - 1.0) + 0.5) / (ACES_SIZE * ACES_TABLES);
+    return textureSampleLevel(aces_texture, light_sampler, vec3<f32>(uv.x, uv.y, z), 0.0).rgb;
+}
+
+fn aces_full_transform(c: vec3<f32>) -> vec3<f32> {
+    let shaped = clamp((log2(max(c, vec3<f32>(exp2(ACES_LO)))) - ACES_LO) / (ACES_HI - ACES_LO), vec3<f32>(0.0), vec3<f32>(1.0));
+    let headroom = adjustments.global.hdr_headroom;
+    if (headroom <= 1.0) {
+        return linear_to_srgb(clamp(aces_sample(shaped, 0), vec3<f32>(0.0), vec3<f32>(1.0)));
+    }
+    let peak = clamp(headroom * 203.0, 100.0, 4000.0);
+    var lower = 0;
+    for (var i = 1; i < 4; i = i + 1) {
+        if (peak >= aces_table_peak(i)) {
+            lower = i;
+        }
+    }
+    let low_peak = aces_table_peak(lower);
+    let high_peak = aces_table_peak(lower + 1);
+    let t = log2(peak / low_peak) / log2(high_peak / low_peak);
+    let mixed = mix(aces_sample(shaped, lower), aces_sample(shaped, lower + 1), t);
+    return display_encode(max(mixed, vec3<f32>(0.0)));
+}
+
 fn basic_raw_curve(c: vec3<f32>) -> vec3<f32> {
     var srgb_emulated = linear_to_srgb(c);
     srgb_emulated = pow(srgb_emulated, vec3<f32>(1.0 / BASIC_BRIGHTNESS_GAMMA));
@@ -1627,6 +1671,9 @@ fn basic_raw_curve(c: vec3<f32>) -> vec3<f32> {
 }
 
 fn display_transform(c: vec3<f32>) -> vec3<f32> {
+    if (has_feature(F_ACES) && adjustments.global.tonemapper_mode == 2u) {
+        return aces_full_transform(c);
+    }
     if (has_feature(F_AGX) && adjustments.global.tonemapper_mode == 1u) {
         return agx_full_transform(c);
     }

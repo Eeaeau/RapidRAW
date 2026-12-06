@@ -431,7 +431,7 @@ export interface Adjustments {
   structure: number;
   temperature: number;
   tint: number;
-  toneMapper: 'agx' | 'basic';
+  toneMapper: 'agx' | 'basic' | 'aces';
   transformDistortion: number;
   transformVertical: number;
   transformHorizontal: number;

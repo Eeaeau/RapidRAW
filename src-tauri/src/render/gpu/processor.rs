@@ -258,6 +258,7 @@ struct GfParams {
 
 pub struct GpuProcessor {
     context: GpuContext,
+    aces_view: std::sync::OnceLock<wgpu::TextureView>,
     pipelines: Arc<GpuPipelines>,
     blur_params_buffer: wgpu::Buffer,
     light_cache: std::sync::Mutex<
@@ -590,6 +591,7 @@ impl GpuProcessor {
             ping_pong_view,
             sharpness_blur_view,
             blur_source: std::sync::Mutex::new(None),
+            aces_view: std::sync::OnceLock::new(),
             guided_scratch: std::sync::Mutex::new(std::collections::HashMap::new()),
             tile_output_texture,
             tile_output_texture_view,
@@ -1784,6 +1786,38 @@ impl GpuProcessor {
             None => self.pipelines.dummy_lut_view.clone(),
         };
 
+        let aces_view = if request.adjustments.global.tonemapper_mode == 2 {
+            self.aces_view
+                .get_or_init(|| {
+                    let tables = crate::render::aces::tables();
+                    self.context
+                        .device
+                        .create_texture_with_data(
+                            &self.context.queue,
+                            &wgpu::TextureDescriptor {
+                                label: Some("ACES 2.0 Tables"),
+                                size: wgpu::Extent3d {
+                                    width: tables.size,
+                                    height: tables.size,
+                                    depth_or_array_layers: tables.size * tables.peaks.len() as u32,
+                                },
+                                mip_level_count: 1,
+                                sample_count: 1,
+                                dimension: wgpu::TextureDimension::D3,
+                                format: wgpu::TextureFormat::Rgba16Float,
+                                usage: wgpu::TextureUsages::TEXTURE_BINDING,
+                                view_formats: &[],
+                            },
+                            TextureDataOrder::MipMajor,
+                            bytemuck::cast_slice(&tables.texels),
+                        )
+                        .create_view(&Default::default())
+                })
+                .clone()
+        } else {
+            self.pipelines.dummy_lut_view.clone()
+        };
+
         let adjustments = request.adjustments;
         let light = match crate::effects::light::LightJob::new(input.id, &adjustments) {
             Some(job) => Some(self.light_maps(input, job)?),
@@ -2031,6 +2065,10 @@ impl GpuProcessor {
                 bind_group_entries.push(wgpu::BindGroupEntry {
                     binding: 14 + MAX_MASK_BINDINGS,
                     resource: wgpu::BindingResource::TextureView(airlight_view),
+                });
+                bind_group_entries.push(wgpu::BindGroupEntry {
+                    binding: 15 + MAX_MASK_BINDINGS,
+                    resource: wgpu::BindingResource::TextureView(&aces_view),
                 });
 
                 let bind_group = device.create_bind_group(&wgpu::BindGroupDescriptor {

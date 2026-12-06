@@ -834,6 +834,7 @@ export default function SettingsPanel({
     () => [
       { value: 'agx', label: t('settings.processing.preprocessing.tonemapperOptions.agx') },
       { value: 'basic', label: t('settings.processing.preprocessing.tonemapperOptions.basic') },
+      { value: 'aces', label: t('settings.processing.preprocessing.tonemapperOptions.aces') },
     ],
     [t],
   );

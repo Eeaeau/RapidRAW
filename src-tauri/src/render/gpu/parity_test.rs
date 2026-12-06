@@ -142,6 +142,21 @@ fn render(
     adjustments: &serde_json::Value,
     lut: Option<Arc<Lut>>,
 ) -> Vec<u8> {
+    let options = resolve_render_options(&AppSettings::default(), false);
+    match render_with(context, image, adjustments, lut, options, RenderOutputPrecision::EightBit) {
+        RenderedPixels::U8(pixels) => pixels,
+        RenderedPixels::U16(_) => panic!("expected 8-bit output"),
+    }
+}
+
+fn render_with(
+    context: &GpuContext,
+    image: &DynamicImage,
+    adjustments: &serde_json::Value,
+    lut: Option<Arc<Lut>>,
+    render_options: crate::render::options::RenderOptions,
+    precision: RenderOutputPrecision,
+) -> RenderedPixels {
     let processor = GpuProcessor::new(context.clone(), 256, 256).expect("processor");
     let slot = upload_image(context, image);
     let (width, height) = (slot.size.0, slot.size.1);
@@ -167,7 +182,6 @@ fn render(
         source_identity: 0,
         noise_key: 0,
     };
-    let render_options = resolve_render_options(&AppSettings::default(), false);
     let all = get_all_adjustments_from_json(adjustments, false, AsShot::reference(), render_options);
     let mask = processor.mask_view(&[], width, height, None);
     let request = RenderRequest {
@@ -179,14 +193,10 @@ fn render(
         hsl_probe: false,
         motion_blur: Default::default(),
     };
-    match processor
-        .run(&entry, &mask, request, false, RenderOutputPrecision::EightBit)
+    processor
+        .run(&entry, &mask, request, false, precision)
         .expect("render")
         .0
-    {
-        RenderedPixels::U8(pixels) => pixels,
-        RenderedPixels::U16(_) => panic!("expected 8-bit output"),
-    }
 }
 
 fn worst_difference(a: &[u8], b: &[u8]) -> u8 {
@@ -458,4 +468,82 @@ fn video_frames_decode_v_log_to_the_reference() {
         checked += 1;
     }
     assert!(checked >= 6, "only {checked} cases checked");
+}
+
+/// The ACES 2.0 shader against a CPU lookup in the same tables (`aces::tests` checks the tables against the OCIO views).
+/// A float test image is read as working-space (Rec.2020) primaries. The SDR table goes through the 8-bit sRGB path
+/// (so the expected light is converted to sRGB primaries), the HDR peaks through a half-float Rec.2020 export at the matching headroom,
+/// including peaks between two tables (log interpolation).
+#[test]
+fn aces_tone_mapper_matches_the_tables() {
+    use crate::render::color_space::OutputColorSpace;
+    use crate::render::hdr::Headroom;
+    let Some(context) = context() else {
+        assert!(
+            std::env::var_os("RAPIDRAW_REQUIRE_GPU").is_none(),
+            "no GPU adapter, but RAPIDRAW_REQUIRE_GPU is set"
+        );
+        println!("skipped: no GPU adapter");
+        return;
+    };
+    const REC2020_TO_SRGB: [[f64; 3]; 3] = [
+        [1.660491, -0.587641, -0.072850],
+        [-0.124550, 1.132900, -0.008349],
+        [-0.018151, -0.100579, 1.118730],
+    ];
+    let inputs: Vec<[f64; 3]> = vec![
+        [0.0, 0.0, 0.0], [0.002, 0.002, 0.002], [0.01, 0.01, 0.01], [0.05, 0.05, 0.05], [0.18, 0.18, 0.18],
+        [0.5, 0.5, 0.5], [1.0, 1.0, 1.0], [3.0, 3.0, 3.0], [12.0, 12.0, 12.0], [0.5, 0.1, 0.05],
+        [0.05, 0.4, 0.1], [0.05, 0.1, 0.6], [1.5, 0.8, 0.1], [0.2, 0.3, 0.5], [0.6, 0.55, 0.1], [3.0, 0.3, 0.3],
+    ];
+    let rec2020 = inputs.clone();
+    let mut buffer = ImageBuffer::<Rgb<f32>, Vec<f32>>::new(inputs.len() as u32, 1);
+    for (pixel, input) in buffer.pixels_mut().zip(&inputs) {
+        *pixel = Rgb(input.map(|v| srgb_encode(v as f32)));
+    }
+    let image = DynamicImage::ImageRgb32F(buffer);
+    let adjustments = serde_json::json!({ "toneMapper": "aces" });
+    let options = resolve_render_options(&AppSettings::default(), false);
+
+    let RenderedPixels::U8(pixels) =
+        render_with(&context, &image, &adjustments, None, options, RenderOutputPrecision::EightBit)
+    else {
+        panic!("expected 8-bit output")
+    };
+    for (i, input) in rec2020.iter().enumerate() {
+        let want = crate::render::aces::sample(0, *input);
+        let want = REC2020_TO_SRGB.map(|row| row[0] * want[0] + row[1] * want[1] + row[2] * want[2]);
+        for channel in 0..3 {
+            let expected = srgb_encode(want[channel].clamp(0.0, 1.0) as f32) * 255.0;
+            let got = f32::from(pixels[i * 4 + channel]);
+            println!("SDR {:?} channel {channel}: shader {got} table {expected:.1}", inputs[i]);
+            assert!((got - expected).abs() <= 3.0, "SDR {:?} channel {channel}: {got} vs {expected}", inputs[i]);
+        }
+    }
+
+    let curve = OutputColorSpace::Rec2020.curve();
+    let peaks = crate::render::aces::tables().peaks.clone();
+    for peak in [500.0f32, 1000.0, 1500.0, 2000.0, 3000.0, 4000.0] {
+        let mut options = options;
+        options.output_space = OutputColorSpace::Rec2020;
+        options.headroom = Headroom::from_peak_nits(peak);
+        let headroom = f64::from(options.headroom.ratio());
+        let effective = (headroom * 203.0).clamp(100.0, 4000.0);
+        let lower = (0..peaks.len() - 2).rev().find(|&i| effective >= f64::from(peaks[i])).unwrap_or(0);
+        let t = (effective / f64::from(peaks[lower])).log2() / (f64::from(peaks[lower + 1]) / f64::from(peaks[lower])).log2();
+        let RenderedPixels::U16(pixels) =
+            render_with(&context, &image, &adjustments, None, options, RenderOutputPrecision::Float)
+        else {
+            panic!("expected half-float output")
+        };
+        for (i, input) in rec2020.iter().enumerate() {
+            let (a, b) = (crate::render::aces::sample(lower, *input), crate::render::aces::sample(lower + 1, *input));
+            for channel in 0..3 {
+                let expected = (a[channel] + (b[channel] - a[channel]) * t).clamp(0.0, headroom);
+                let got = f64::from(curve.decode(half::f16::from_bits(pixels[i * 4 + channel]).to_f32()));
+                println!("{peak} nits {:?} channel {channel}: shader {got:.4} table {expected:.4}", inputs[i]);
+                assert!((got - expected).abs() <= 0.01 + 0.06 * expected, "{peak} nits {:?} channel {channel}: {got} vs {expected}", inputs[i]);
+            }
+        }
+    }
 }
