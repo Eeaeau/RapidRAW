@@ -8,6 +8,7 @@
       "highlights": "Highlights",
       "mappers": {
         "aces": "ACES 2.0",
+        "projectToneMapper": "ACES 2.0 (set by the project)",
         "acesDesc": "ACES 2.0 output transform, matches Blender's ACES 2.0 views. Follows the HDR peak when previewing HDR",
         "agx": "AgX",
         "agxDesc": "Film-like Tonemapping",

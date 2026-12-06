@@ -139,6 +139,12 @@ function BasicAdjustments({
 
   return (
     <div>
+      {inProject && (
+        <div className="mb-3 flex justify-between text-sm">
+          <span className="font-medium text-text-secondary">{t('adjustments.basic.toneMapper')}</span>
+          <span className="text-text-primary">{t('adjustments.basic.mappers.projectToneMapper')}</span>
+        </div>
+      )}
       {hideTonemapper ? (
         <Slider
           resetKey="exposure"
