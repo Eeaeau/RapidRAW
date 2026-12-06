@@ -78,3 +78,11 @@ jobs:
           EGL_PLATFORM: surfaceless
           WGPU_DX12_COMPILER: fxc
         run: cargo test --lib shaders_compile_on_gpu_backends -- --nocapture
+
+      - name: Look and V-Log parity tests (GPU render and CPU reference)
+        if: runner.os == 'Windows' || runner.os == 'Linux'
+        working-directory: src-tauri
+        env:
+          RAPIDRAW_REQUIRE_GPU: '1'
+          EGL_PLATFORM: surfaceless
+        run: cargo test --lib parity -- --nocapture

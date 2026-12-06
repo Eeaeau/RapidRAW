@@ -200,6 +200,10 @@ fn worst_difference(a: &[u8], b: &[u8]) -> u8 {
 #[test]
 fn log_to_log_look_equals_the_same_exposure_applied_to_the_picture() {
     let Some(context) = context() else {
+        assert!(
+            std::env::var_os("RAPIDRAW_REQUIRE_GPU").is_none(),
+            "no GPU adapter, but RAPIDRAW_REQUIRE_GPU is set"
+        );
         println!("skipped: no GPU adapter");
         return;
     };
@@ -280,7 +284,36 @@ fn srgb_decode(encoded: f32) -> f32 {
 /// fixture (written from Panasonic's primaries), then rendered without a look; both go through the same pipeline.
 #[test]
 fn colour_look_goes_through_v_gamut() {
+    check_vgamut_look(red_boost_cube(65), |s| [s[0] * 2.0, s[1], s[2]]);
+}
+
+/// A cube that rotates the channels (out = g, b, r) mixes channels, which a per-channel gain cannot expose: wrong cube
+/// axis order, a transposed matrix or a swapped sampling coordinate all show up here. The V-Log curve is the same for every
+/// channel, so the result in scene light is the same rotation.
+#[test]
+fn channel_rotation_look_goes_through_v_gamut() {
+    check_vgamut_look(rotation_cube(33), |s| [s[1], s[2], s[0]]);
+}
+
+fn rotation_cube(size: u32) -> Lut {
+    let mut data = Vec::with_capacity((size * size * size * 3) as usize);
+    let max = (size - 1) as f32;
+    for b in 0..size {
+        for g in 0..size {
+            for r in 0..size {
+                data.extend([g as f32 / max, b as f32 / max, r as f32 / max]);
+            }
+        }
+    }
+    Lut { size, data, domain_min: [0.0; 3], domain_max: [1.0; 3] }
+}
+
+fn check_vgamut_look(cube: Lut, scene_look: impl Fn([f64; 3]) -> [f64; 3]) {
     let Some(context) = context() else {
+        assert!(
+            std::env::var_os("RAPIDRAW_REQUIRE_GPU").is_none(),
+            "no GPU adapter, but RAPIDRAW_REQUIRE_GPU is set"
+        );
         println!("skipped: no GPU adapter");
         return;
     };
@@ -304,7 +337,8 @@ fn colour_look_goes_through_v_gamut() {
         let linear = glam::Vec3::new(srgb_decode(source[0]), srgb_decode(source[1]), srgb_decode(source[2]));
         let working = linear;
         let scene = to_vgamut * glam::DVec3::new(working.x as f64, working.y as f64, working.z as f64);
-        let graded = to_working * glam::DVec3::new(scene.x * 2.0, scene.y, scene.z);
+        let out = scene_look([scene.x, scene.y, scene.z]);
+        let graded = to_working * glam::DVec3::new(out[0], out[1], out[2]);
         let back = glam::Vec3::new(graded.x as f32, graded.y as f32, graded.z as f32);
         *pixel = Rgb([srgb_encode(back.x), srgb_encode(back.y), srgb_encode(back.z)]);
     }
@@ -313,11 +347,11 @@ fn colour_look_goes_through_v_gamut() {
         "lutPath": "parity", "lutIntensity": 100, "lutLogToLog": true, "sectionVisibility": { "effects": true }
     });
     let want = render(&context, &DynamicImage::ImageRgb32F(expected), &plain, None);
-    let got = render(&context, &base, &look, Some(Arc::new(red_boost_cube(65))));
+    let got = render(&context, &base, &look, Some(Arc::new(cube)));
     let error = worst_difference(&got, &want);
-    println!("red-only look versus the reference V-Gamut chain: worst difference {error} of 255");
+    println!("look versus the reference V-Gamut chain: worst difference {error} of 255");
     // the red boost must actually change the picture, so a pass is not two identical images
     let untouched = render(&context, &base, &plain, None);
-    assert!(worst_difference(&untouched, &want) > 8, "the red boost changed nothing");
+    assert!(worst_difference(&untouched, &want) > 8, "the look changed nothing");
     assert!(error <= 3, "V-Gamut chain differs from the reference by {error}");
 }
