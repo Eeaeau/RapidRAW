@@ -38,15 +38,27 @@ impl AnalyticsFrame {
         if self.space == OutputColorSpace::Srgb {
             return self;
         }
-        let to_linear_srgb = self.space.linear_srgb_decoder();
+        // Values are stored as encoded / peak, so scale back up before decoding and divide after re-encoding, or a wide-gamut
+        // HDR frame would be decoded as if it were SDR and its brightness would come out wrong.
+        let matrix = self.space.srgb_matrix();
+        let curve = self.space.curve();
+        let peak = self.peak.max(1.0);
         let row_stride = self.width as usize * 4;
         let mut data = vec![0u8; row_stride * self.height as usize];
         data.par_chunks_mut(row_stride.max(1))
             .enumerate()
             .for_each(|(y, row)| {
                 for (target, source) in row.as_chunks_mut::<4>().0.iter_mut().zip(self.row(y)) {
-                    let [r, g, b] = to_linear_srgb([source[0], source[1], source[2]])
-                        .map(|c| (srgb_encode(c.clamp(0.0, 1.0)) * 255.0).round() as u8);
+                    let linear = matrix
+                        * glam::Vec3::new(
+                            curve.decode(source[0] as f32 / 255.0 * peak),
+                            curve.decode(source[1] as f32 / 255.0 * peak),
+                            curve.decode(source[2] as f32 / 255.0 * peak),
+                        );
+                    let [r, g, b] = linear
+                        .to_array()
+                        .map(|c| (srgb_encode(c.max(0.0)) / peak).clamp(0.0, 1.0) * 255.0)
+                        .map(|c| c.round() as u8);
                     *target = [r, g, b, source[3]];
                 }
             });
