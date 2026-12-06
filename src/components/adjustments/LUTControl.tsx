@@ -25,6 +25,7 @@ import { useTranslation } from 'react-i18next';
 import { AnimatePresence, motion } from 'framer-motion';
 import { useContextMenu } from '../../context/ContextMenuContext';
 import { toast } from 'react-toastify';
+import Dropdown from '../ui/Dropdown';
 import Slider from '../ui/Slider';
 import Switch from '../ui/Switch';
 import { useEditorStore } from '../../store/useEditorStore';
@@ -66,6 +67,7 @@ const SORT_KEY = 'rapidraw.lut.sort';
 const LARGE_KEY = 'rapidraw.lut.large';
 const BUILT_IN_CATEGORY = '__builtin';
 const FOOTAGE_CATEGORY = '__footage';
+const ALL_CATEGORIES = '__all';
 const nextSort = (sort: LutSort): LutSort => (sort === 'listed' ? 'asc' : sort === 'asc' ? 'desc' : 'listed');
 const compareNames = (a: LutEntry, b: LutEntry) =>
   a.name.localeCompare(b.name, undefined, { numeric: true, sensitivity: 'base' }) || a.path.localeCompare(b.path);
@@ -868,23 +870,19 @@ export default function LUTControl({
 
               {entries.length > 4 && (
                 <div className="flex items-center gap-1.5">
-                  <select
-                    value={category ?? ''}
-                    onChange={(e) => setCategory(e.target.value || null)}
-                    className="flex-1 min-w-0 bg-bg-tertiary text-text-primary text-xs rounded-md px-2 py-1 focus:outline-none focus:ring-1 focus:ring-accent"
-                    aria-label={t('ui.lut.category')}
-                  >
-                    <option value="">{t('ui.lut.allCategories')}</option>
-                    {footageLog && (
-                      <option value={FOOTAGE_CATEGORY}>{t('ui.lut.matchesFootage', { log: footageLogName })}</option>
-                    )}
-                    <option value={BUILT_IN_CATEGORY}>{t('ui.lut.filmEmulations')}</option>
-                    {categories.map((name) => (
-                      <option key={name} value={name}>
-                        {name}
-                      </option>
-                    ))}
-                  </select>
+                  <Dropdown<string>
+                    className="flex-1 min-w-0"
+                    value={category ?? ALL_CATEGORIES}
+                    onChange={(value) => setCategory(value === ALL_CATEGORIES ? null : value)}
+                    options={[
+                      { value: ALL_CATEGORIES, label: t('ui.lut.allCategories') },
+                      ...(footageLog
+                        ? [{ value: FOOTAGE_CATEGORY, label: t('ui.lut.matchesFootage', { log: footageLogName }) }]
+                        : []),
+                      { value: BUILT_IN_CATEGORY, label: t('ui.lut.filmEmulations') },
+                      ...categories.map((name) => ({ value: name, label: name })),
+                    ]}
+                  />
                   <button
                     onClick={() => {
                       const next = nextSort(sort);
