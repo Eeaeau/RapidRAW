@@ -1367,10 +1367,26 @@ fn shared_headroom(context: &GpuContext) -> Option<f32> {
             .map(WgpuDisplay::hdr)
     };
     let main = hdr(&context.display)??;
-    match hdr(&context.viewer_display) {
-        None => Some(main.headroom),
-        Some(viewer) => Some(main.headroom.min(viewer?.headroom)),
-    }
+    let reported = match hdr(&context.viewer_display) {
+        None => main.headroom,
+        Some(viewer) => main.headroom.min(viewer?.headroom),
+    };
+    Some(display_peak_override().map_or(reported, |nits| {
+        // The override is the panel's real peak in nits, for displays whose reported maximum is wrong or conservative.
+        let unit = if cfg!(windows) { main.white_scale * 80.0 } else { REFERENCE_WHITE_NITS };
+        nits / unit.max(1.0)
+    }))
+}
+
+/// `RAPIDRAW_DISPLAY_PEAK_NITS`: the display's real peak brightness, overriding what the operating system reports.
+fn display_peak_override() -> Option<f32> {
+    static VALUE: OnceLock<Option<f32>> = OnceLock::new();
+    *VALUE.get_or_init(|| {
+        std::env::var("RAPIDRAW_DISPLAY_PEAK_NITS")
+            .ok()
+            .and_then(|text| text.trim().parse::<f32>().ok())
+            .filter(|nits| nits.is_finite() && *nits >= REFERENCE_WHITE_NITS && *nits <= 10_000.0)
+    })
 }
 
 pub fn frame_output(context: &GpuContext) -> (OutputColorSpace, Headroom) {
