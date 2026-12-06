@@ -355,3 +355,49 @@ fn check_vgamut_look(cube: Lut, scene_look: impl Fn([f64; 3]) -> [f64; 3]) {
     assert!(worst_difference(&untouched, &want) > 8, "the look changed nothing");
     assert!(error <= 3, "V-Gamut chain differs from the reference by {error}");
 }
+
+/// The export's PQ stage (`vd_encode_hdr`, the shader that runs on every exported HDR frame) against the fixture's ST 2084
+/// points, which the independent Python reference computed. A grey patch of `nits / 203` linear light (1.0 is reference
+/// white) in Rec.2020 must come out at the fixture's PQ value.
+#[test]
+fn export_pq_stage_matches_the_st2084_fixture() {
+    use crate::render::color_space::OutputColorSpace;
+    use crate::video::gpu::{encode_hdr, slot_image};
+    let Some(context) = context() else {
+        assert!(
+            std::env::var_os("RAPIDRAW_REQUIRE_GPU").is_none(),
+            "no GPU adapter, but RAPIDRAW_REQUIRE_GPU is set"
+        );
+        println!("skipped: no GPU adapter");
+        return;
+    };
+    let fixture: serde_json::Value =
+        serde_json::from_str(include_str!("../../../tests/fixtures/vlog_parity.json")).unwrap();
+    let points: Vec<(f64, f64)> = fixture["pq"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|p| (p["nits"].as_f64().unwrap(), p["pq"].as_f64().unwrap()))
+        .collect();
+    let curve = OutputColorSpace::Rec2020.curve();
+    let mut buffer = ImageBuffer::<Rgb<f32>, Vec<f32>>::new(points.len() as u32, 1);
+    for ((x, _, pixel), (nits, _)) in buffer.enumerate_pixels_mut().zip(&points) {
+        let _ = x;
+        let encoded = curve.encode((*nits / 203.0) as f32);
+        *pixel = Rgb([encoded, encoded, encoded]);
+    }
+    let slot = upload_image(&context, &DynamicImage::ImageRgb32F(buffer));
+    let encoded = crate::render::gpu::compute::encode(&context, |enc| {
+        encode_hdr(enc, &slot, OutputColorSpace::Rec2020, true).detach()
+    })
+    .expect("encode");
+    let image = slot_image(&context, &encoded).expect("read back").to_rgb32f();
+    for (i, (nits, want)) in points.iter().enumerate() {
+        let got = image.get_pixel(i as u32, 0);
+        for channel in 0..3 {
+            let error = (got[channel] as f64 - want).abs();
+            println!("{nits} nits: shader PQ {} fixture {want:.5}", got[channel]);
+            assert!(error < 0.004, "{nits} nits channel {channel}: shader {} vs fixture {want}", got[channel]);
+        }
+    }
+}
