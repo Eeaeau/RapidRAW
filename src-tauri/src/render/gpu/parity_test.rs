@@ -401,3 +401,61 @@ fn export_pq_stage_matches_the_st2084_fixture() {
         }
     }
 }
+
+/// The video decode stage (`vd_to_working`, which every project and clip frame goes through) for V-Log footage, against the
+/// fixture: grey frames at the fixture's 10-bit codes in both range flags must come out as the reference's linear light.
+/// A black or washed-out preview shows up here.
+#[test]
+fn video_frames_decode_v_log_to_the_reference() {
+    use crate::video::camera_log::{CameraInput, CameraLog};
+    use crate::video::ffmpeg::VideoColor;
+    use crate::video::gpu::{convert, slot_image};
+    let Some(context) = context() else {
+        assert!(
+            std::env::var_os("RAPIDRAW_REQUIRE_GPU").is_none(),
+            "no GPU adapter, but RAPIDRAW_REQUIRE_GPU is set"
+        );
+        println!("skipped: no GPU adapter");
+        return;
+    };
+    let fixture: serde_json::Value =
+        serde_json::from_str(include_str!("../../../tests/fixtures/vlog_parity.json")).unwrap();
+    let layout = crate::video::encoders::packed_layout("yuv420p10le").expect("layout");
+    let size = (16u32, 16u32);
+    let mut checked = 0;
+    for case in fixture["vlog"].as_array().unwrap() {
+        let codes: Vec<f64> = case["codes"].as_array().unwrap().iter().map(|v| v.as_f64().unwrap()).collect();
+        if codes[0] != codes[1] || codes[1] != codes[2] {
+            continue;
+        }
+        let want = case["working"][0].as_f64().unwrap();
+        if want < 0.003 {
+            continue;
+        }
+        let full_range = case["full_range"].as_bool().unwrap();
+        let color = VideoColor {
+            matrix: Some("bt709"),
+            camera: Some(CameraInput::Log(CameraLog::VLog)),
+            layout,
+            full_range,
+            chroma_left: true,
+            ..Default::default()
+        };
+        let pixels = (size.0 * size.1) as usize;
+        let mut raw = Vec::new();
+        for _ in 0..pixels {
+            raw.extend((codes[0] as u16).to_le_bytes());
+        }
+        for _ in 0..pixels / 2 {
+            raw.extend(512u16.to_le_bytes());
+        }
+        let slot = convert(&context, &color, size, &raw).expect("convert");
+        let image = slot_image(&context, &slot).expect("read back").to_rgb32f();
+        let got = srgb_decode(image.get_pixel(8, 8)[1]) as f64;
+        let error = (got - want).abs() / want;
+        println!("code {} full={full_range}: shader {got:.5} reference {want:.5} ({:.2}% off)", codes[0], error * 100.0);
+        assert!(error < 0.03, "code {} full={full_range}: shader {got} vs reference {want}", codes[0]);
+        checked += 1;
+    }
+    assert!(checked >= 6, "only {checked} cases checked");
+}
