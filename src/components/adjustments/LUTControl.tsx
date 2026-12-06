@@ -27,7 +27,6 @@ import { toast } from 'react-toastify';
 import SearchField from '../ui/SearchField';
 import Dropdown from '../ui/Dropdown';
 import Slider from '../ui/Slider';
-import Switch from '../ui/Switch';
 import { useEditorStore } from '../../store/useEditorStore';
 import { useSettingsStore } from '../../store/useSettingsStore';
 import { useHoverPreview, withLut } from '../../hooks/useEditorActions';
@@ -55,7 +54,6 @@ interface LUTControlProps {
   onLutSelect: (path: string, isBuiltIn: boolean, logToLog?: boolean) => void;
   onIntensityChange: (intensity: number) => void;
   logToLog: boolean;
-  onLogToLogChange: (logToLog: boolean) => void;
   onClear: () => void;
   onDragStateChange?: (isDragging: boolean) => void;
 }
@@ -103,7 +101,6 @@ export default function LUTControl({
   onLutSelect,
   onIntensityChange,
   logToLog,
-  onLogToLogChange,
   onClear,
   onDragStateChange,
 }: LUTControlProps) {
@@ -802,14 +799,7 @@ export default function LUTControl({
                   {t('ui.lut.madeForFootage', { log: footageLogName })}
                 </div>
               )}
-              <div className="mt-3">
-                <Switch
-                  label={t('ui.lut.logToLog')}
-                  tooltip={t('ui.lut.logToLogTooltip')}
-                  checked={logToLog}
-                  onChange={onLogToLogChange}
-                />
-              </div>
+              {logToLog && <div className="mt-3 text-[11px] text-text-secondary">{t('ui.lut.logToLogNote')}</div>}
             </div>
           </motion.div>
         )}

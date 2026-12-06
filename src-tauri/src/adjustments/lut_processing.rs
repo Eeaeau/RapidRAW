@@ -337,6 +337,16 @@ pub fn get_luts_dir(app_data_dir: &Path) -> anyhow::Result<PathBuf> {
     Ok(luts_dir)
 }
 
+/// A look works in V-Log on both sides when its header says so, or when its name ends in `_HDR` (the suffix of the
+/// converted looks, whose headers may have been lost).
+fn declares_log_in_log_out(path: &Path) -> bool {
+    let named = path
+        .file_stem()
+        .and_then(|stem| stem.to_str())
+        .is_some_and(|stem| stem.to_ascii_lowercase().ends_with("_hdr"));
+    named || header_declares_log_in_log_out(path)
+}
+
 fn header_declares_log_in_log_out(path: &Path) -> bool {
     use std::io::BufRead;
     let Ok(file) = std::fs::File::open(path) else {
@@ -458,7 +468,7 @@ pub fn list_luts_in_dir(dir: &Path, is_built_in: bool) -> anyhow::Result<Vec<Lut
             path: strip_verbatim(path).to_string_lossy().into_owned(),
             is_built_in,
             folder,
-            log_to_log: extension == "cube" && header_declares_log_in_log_out(path),
+            log_to_log: extension == "cube" && declares_log_in_log_out(path),
         });
     }
 
@@ -1424,6 +1434,23 @@ LUT_3D_SIZE 2
 ").unwrap();
         assert!(header_declares_log_in_log_out(&hdr));
         assert!(!header_declares_log_in_log_out(&sdr));
+    }
+
+    #[test]
+    fn hdr_suffix_marks_a_look_without_a_header() {
+        let dir = tempfile::tempdir().unwrap();
+        let named = dir.path().join("Look_HDR.cube");
+        let plain = dir.path().join("Look.cube");
+        write_cube(&named, |r, g, b| [r, g, b]);
+        write_cube(&plain, |r, g, b| [r, g, b]);
+        // strip the header comment from both: only the name can tell them apart
+        for path in [&named, &plain] {
+            let text = std::fs::read_to_string(path).unwrap().replace("# V-Log input and output
+", "");
+            std::fs::write(path, text).unwrap();
+        }
+        assert!(declares_log_in_log_out(&named));
+        assert!(!declares_log_in_log_out(&plain));
     }
 
     fn write_cube(path: &Path, map: impl Fn(f32, f32, f32) -> [f32; 3]) {

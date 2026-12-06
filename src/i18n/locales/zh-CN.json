@@ -3050,8 +3050,6 @@
       "importFailed": "导入 LUT 失败",
       "importToFolder": "导入到此文件夹",
       "intensity": "强度",
-      "logToLog": "V-Log 输入，V-Log 输出",
-      "logToLogTooltip": "适用于输入 V-Log、输出 V-Log 的调色 LUT。在色调映射之前应用，因此适用于 HDR 和 Log 素材。",
       "label": "LUT",
       "cameraLut": "用于转换 Log 素材。请在“相机 Log”中选择。",
       "noResults": "没有匹配的 LUT",
