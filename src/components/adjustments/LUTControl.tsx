@@ -30,8 +30,9 @@ import Switch from '../ui/Switch';
 import { useEditorStore } from '../../store/useEditorStore';
 import { useSettingsStore } from '../../store/useSettingsStore';
 import { useHoverPreview, withLut } from '../../hooks/useEditorActions';
-import { LutEntry, isCameraLut, useLutStore } from '../../store/useLutStore';
-import { forgetCameraLut, useInstalledFrame, useVideoKind } from '../../store/videoIntegration';
+import type { CameraLog } from '../../types/video';
+import { LutEntry, isCameraLut, lutInputLog, useLutStore } from '../../store/useLutStore';
+import { forgetCameraLut, useEditedClipLog, useInstalledFrame, useVideoKind } from '../../store/videoIntegration';
 
 interface LutPreview {
   path: string;
@@ -56,6 +57,7 @@ type LutSort = 'listed' | 'asc' | 'desc';
 const SORT_KEY = 'rapidraw.lut.sort';
 const LARGE_KEY = 'rapidraw.lut.large';
 const BUILT_IN_CATEGORY = '__builtin';
+const FOOTAGE_CATEGORY = '__footage';
 const nextSort = (sort: LutSort): LutSort => (sort === 'listed' ? 'asc' : sort === 'asc' ? 'desc' : 'listed');
 const compareNames = (a: LutEntry, b: LutEntry) =>
   a.name.localeCompare(b.name, undefined, { numeric: true, sensitivity: 'base' }) || a.path.localeCompare(b.path);
@@ -127,6 +129,14 @@ export default function LUTControl({
   const hoverPreview = useHoverPreview();
   const inProject = useVideoKind() === 'project';
   const installedFrame = useInstalledFrame();
+  const footageLog = useEditedClipLog();
+  const footageLogName = footageLog ? t(`video.inspector.cameraLogs.${footageLog}`) : '';
+  const logName = (log: CameraLog | null) => (log ? t(`video.inspector.cameraLogs.${log}`) : '');
+  const matchesFootage = (entry: LutEntry) => footageLog !== null && lutInputLog(entry) === footageLog;
+  const wrongInput = (entry: LutEntry) => {
+    const declared = lutInputLog(entry);
+    return footageLog !== null && declared !== null && declared !== footageLog && !isCameraLut(entry);
+  };
   const isLocked = (entry: LutEntry) => inProject && isCameraLut(entry) && entry.path !== lutPath;
 
   const toggleFavorite = (path: string) => {
@@ -191,8 +201,14 @@ export default function LUTControl({
   const filteredEntries = useMemo(() => {
     const tokens = search.trim().toLowerCase().split(/\s+/).filter(Boolean);
     const matching = entries.filter((entry) => {
+      if (category === FOOTAGE_CATEGORY && !matchesFootage(entry)) return false;
       if (category === BUILT_IN_CATEGORY && !entry.isBuiltIn) return false;
-      if (category && category !== BUILT_IN_CATEGORY && (entry.isBuiltIn || (entry.folder?.trim() || '') !== category))
+      if (
+        category &&
+        category !== BUILT_IN_CATEGORY &&
+        category !== FOOTAGE_CATEGORY &&
+        (entry.isBuiltIn || (entry.folder?.trim() || '') !== category)
+      )
         return false;
       const name = entry.name.toLowerCase();
       return tokens.every((token) => name.includes(token));
@@ -209,8 +225,15 @@ export default function LUTControl({
     [entries],
   );
   useEffect(() => {
-    if (category && category !== BUILT_IN_CATEGORY && !categories.includes(category)) setCategory(null);
-  }, [categories, category]);
+    if (category === FOOTAGE_CATEGORY && !footageLog) setCategory(null);
+    else if (
+      category &&
+      category !== BUILT_IN_CATEGORY &&
+      category !== FOOTAGE_CATEGORY &&
+      !categories.includes(category)
+    )
+      setCategory(null);
+  }, [categories, category, footageLog]);
 
   const previewKey = `${selectedImagePath ?? ''}#${installedFrame ?? ''}#${previewSize}`;
 
@@ -589,9 +612,18 @@ export default function LUTControl({
                 ? 'border-transparent opacity-40 cursor-not-allowed'
                 : 'border-transparent hover:border-surface'
           }`}
-          data-tooltip={locked ? t('ui.lut.cameraLut') : entry.name}
+          data-tooltip={
+            locked
+              ? t('ui.lut.cameraLut')
+              : wrongInput(entry)
+                ? t('ui.lut.wrongInput', {
+                    log: footageLogName,
+                    input: logName(lutInputLog(entry)),
+                  })
+                : entry.name
+          }
         >
-          <div className="relative aspect-square w-full">
+          <div className={clsx('relative aspect-square w-full', wrongInput(entry) && 'opacity-50')}>
             {thumb === undefined ? (
               <div className="w-full h-full animate-pulse bg-surface" />
             ) : thumb ? (
@@ -602,7 +634,10 @@ export default function LUTControl({
               </div>
             )}
           </div>
-          <span className="w-full px-1.5 py-1 text-[10px] leading-3 text-text-secondary truncate">{entry.name}</span>
+          <span className="w-full px-1.5 py-1 text-[10px] leading-3 text-text-secondary truncate">
+            {matchesFootage(entry) && <span className="text-accent">● </span>}
+            {entry.name}
+          </span>
         </button>
         {selectMode && (
           <div
@@ -720,6 +755,11 @@ export default function LUTControl({
                 onDragStateChange={onDragStateChange}
                 fillOrigin="min"
               />
+              {footageLog && lutPath && entries.some((entry) => entry.path === lutPath && matchesFootage(entry)) && (
+                <div className="mt-3 text-[11px] text-text-secondary">
+                  {t('ui.lut.madeForFootage', { log: footageLogName })}
+                </div>
+              )}
               <div className="mt-3">
                 <Switch
                   label={t('ui.lut.logToLog')}
@@ -789,6 +829,9 @@ export default function LUTControl({
                     aria-label={t('ui.lut.category')}
                   >
                     <option value="">{t('ui.lut.allCategories')}</option>
+                    {footageLog && (
+                      <option value={FOOTAGE_CATEGORY}>{t('ui.lut.matchesFootage', { log: footageLogName })}</option>
+                    )}
                     <option value={BUILT_IN_CATEGORY}>{t('ui.lut.filmEmulations')}</option>
                     {categories.map((name) => (
                       <option key={name} value={name}>

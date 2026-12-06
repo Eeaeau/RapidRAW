@@ -1,5 +1,6 @@
 import { invoke } from '@tauri-apps/api/core';
 import { create } from 'zustand';
+import type { CameraLog } from '../types/video';
 
 export interface LutEntry {
   name: string;
@@ -26,6 +27,28 @@ export const isCameraLut = (entry: LutEntry) => {
   // No "to": the bare log name ("S-Log3") or a log-to-709 name. Extra style words ("VLog_Leica_Eternal") make it a look.
   const style = entry.name.replace(CAMERA_LOG_NAME, '').replace(/[^a-z]/gi, '');
   return STANDARD_PICTURE.test(entry.name) || style.length < 3;
+};
+
+// The camera log a look declares as its input, read from its name ("VLog_Leica_Eternal", "S-Log3 to Rec709"). Names that
+// declare no log (display-referred looks, film emulations, "L-Log") return null.
+const INPUT_LOGS: Array<[CameraLog, RegExp]> = [
+  ['vLog', /(?<![a-z])v[-_ ]?log/i],
+  ['sLog3', /(?<![a-z])s[-_ ]?log[-_ ]?3/i],
+  ['sLog2', /(?<![a-z])s[-_ ]?log[-_ ]?2/i],
+  ['fLog2', /(?<![a-z])f[-_ ]?log[-_ ]?2/i],
+  ['nLog', /(?<![a-z])n[-_ ]?log/i],
+  ['cLog3', /(?<![a-z])c[-_ ]?log[-_ ]?3/i],
+  ['logC4', /log[-_ ]?c[-_ ]?4/i],
+  ['logC3', /log[-_ ]?c(?![-_ ]?4)(?![a-z])/i],
+  ['appleLog', /apple[-_ ]?log/i],
+  ['dLogM', /d[-_ ]?log[-_ ]?m/i],
+  ['dLog', /(?<![a-z])d[-_ ]?log/i],
+];
+
+export const lutInputLog = (entry: LutEntry): CameraLog | null => {
+  if (entry.isBuiltIn) return null;
+  const start = entry.name.split(/[-_ ]to[-_ ]/i)[0];
+  return INPUT_LOGS.find(([, pattern]) => pattern.test(start))?.[0] ?? null;
 };
 
 interface LutState {

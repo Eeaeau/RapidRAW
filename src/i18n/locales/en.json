@@ -3066,6 +3066,9 @@
     },
     "lut": {
       "addFavorite": "Add to favorites",
+      "matchesFootage": "Made for {{log}} footage",
+      "wrongInput": "Made for {{input}} input, but this footage is {{log}}",
+      "madeForFootage": "This look is made for {{log}} input, like your footage. If it also gives {{log}} out, turn the switch on.",
       "selectMode": "Select several LUTs",
       "selectedCount_one": "{{count}} selected",
       "selectedCount_other": "{{count}} selected",

@@ -1,5 +1,6 @@
 import { useEffect, useMemo } from 'react';
 import { invoke } from '@tauri-apps/api/core';
+import type { CameraLog } from '../types/video';
 import { useShallow } from 'zustand/react/shallow';
 import { useTranslation } from 'react-i18next';
 import i18n, { type TFunction } from 'i18next';
@@ -578,6 +579,17 @@ const editorClipKind = ({ session, project, editorItemId }: VideoState) => {
   const item = session && project ? locateItem(project, editorItemId)?.item : null;
   return project && item?.type === 'clip' ? (mediaOf(project, item.media)?.kind ?? null) : undefined;
 };
+
+/** The camera log set on the clip being edited; on an adjustment layer, the log all video clips in the project share. */
+export const useEditedClipLog = () =>
+  useVideoStore((state): CameraLog | null => {
+    const { session, project, editorItemId } = state;
+    if (!session || !project) return null;
+    const item = locateItem(project, editorItemId)?.item;
+    if (item?.type === 'clip') return mediaOf(project, item.media)?.log ?? null;
+    const logs = new Set(project.media.filter((ref) => ref.kind === 'video').map((ref) => ref.log ?? null));
+    return logs.size === 1 ? ([...logs][0] ?? null) : null;
+  });
 
 export const useAdjustmentLayerTarget = () => useLookTargetType() === 'adjustment';
 
