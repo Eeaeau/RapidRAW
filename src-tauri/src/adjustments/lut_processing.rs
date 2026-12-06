@@ -1046,14 +1046,17 @@ pub fn move_luts_in_dir(
     paths: &[String],
     folder: Option<&str>,
 ) -> anyhow::Result<Vec<(String, String)>> {
-    let root = strip_verbatim(dir);
+    // compare real locations, so `..` segments and letter case cannot slip a path past the library check
+    let root = std::fs::canonicalize(dir).map(|p| strip_verbatim(&p)).unwrap_or_else(|_| strip_verbatim(dir));
     let destination_dir = match folder {
         Some(folder) if !folder.trim().is_empty() => root.join(sanitize_lut_folder(folder)?),
         _ => root.clone(),
     };
     let mut moved = Vec::new();
     for path in paths {
-        let source = strip_verbatim(Path::new(path));
+        let source = std::fs::canonicalize(path)
+            .map(|p| strip_verbatim(&p))
+            .map_err(|_| anyhow!("'{}' is not a LUT in the library", path))?;
         if !source.starts_with(&root) || !source.is_file() {
             return Err(anyhow!("'{}' is not a LUT in the library", path));
         }
@@ -1137,6 +1140,9 @@ mod move_tests {
         std::fs::write(outside.path().join("c.cube"), "x").unwrap();
         assert!(move_luts_in_dir(root, &[outside.path().join("c.cube").to_string_lossy().to_string()], None).is_err());
         assert!(move_luts_in_dir(root, &[], Some("../escape")).is_err());
+        // a source that leaves the library through `..` is refused too
+        let sneaky = root.join("..").join(outside.path().file_name().unwrap()).join("c.cube");
+        assert!(move_luts_in_dir(root, &[sneaky.to_string_lossy().to_string()], None).is_err());
     }
 }
 
@@ -1420,20 +1426,40 @@ LUT_3D_SIZE 2
         assert!(!header_declares_log_in_log_out(&sdr));
     }
 
-    /// On the user's real HDR-adapted looks (skipped where they are not installed): a monochrome look reads as
-    /// colourless and a strongly toned one does not.
+    fn write_cube(path: &Path, map: impl Fn(f32, f32, f32) -> [f32; 3]) {
+        let n = 9;
+        let mut text = format!("# V-Log input and output
+LUT_3D_SIZE {n}
+");
+        for b in 0..n {
+            for g in 0..n {
+                for r in 0..n {
+                    let [x, y, z] = map(r as f32 / (n - 1) as f32, g as f32 / (n - 1) as f32, b as f32 / (n - 1) as f32);
+                    text.push_str(&format!("{x:.6} {y:.6} {z:.6}
+"));
+                }
+            }
+        }
+        std::fs::write(path, text).unwrap();
+    }
+
+    /// A monochrome look reads as colourless and a strongly toned one does not.
     #[test]
     fn traits_tell_monochrome_from_colour() {
-        let Some(base) = std::env::var_os("APPDATA").map(PathBuf::from) else { return };
-        let dir = base.join("io.github.CyberTimon.RapidRAW/luts/Looklab HDR");
-        let mono = dir.join("LONDONHDR__Leica_Monochrom_Natural_-_BWplusNAT.cube");
-        let teal = dir.join("LONDONHDR__Leica_TEAL_-_TEL.cube");
-        if !mono.is_file() || !teal.is_file() {
-            return;
-        }
+        let dir = tempfile::tempdir().unwrap();
+        let mono = dir.path().join("mono.cube");
+        let teal = dir.path().join("teal.cube");
+        write_cube(&mono, |r, g, b| {
+            let l = (r + g + b) / 3.0;
+            [l, l, l]
+        });
+        write_cube(&teal, |r, g, b| {
+            let l = (r + g + b) / 3.0;
+            [l * 0.7, l + 0.1 * (g - l), l * 1.25 + 0.2 * (b - l)]
+        });
         let (mono_colour, _) = lut_traits(&parse_lut_file(mono.to_str().unwrap()).unwrap());
-        let (teal_colour, _) = lut_traits(&parse_lut_file(teal.to_str().unwrap()).unwrap());
-        println!("monochrom {mono_colour:.3}, teal {teal_colour:.3}");
+        let (teal_colour, teal_tint) = lut_traits(&parse_lut_file(teal.to_str().unwrap()).unwrap());
+        println!("mono {mono_colour:.3}, teal {teal_colour:.3} tint {teal_tint:.3}");
         assert!(mono_colour < 0.06, "monochrome colourfulness {mono_colour}");
         assert!(teal_colour > mono_colour + 0.05, "teal {teal_colour} vs mono {mono_colour}");
     }

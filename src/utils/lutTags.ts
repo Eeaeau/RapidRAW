@@ -6,22 +6,7 @@ export interface LutTraits {
   tint: number;
 }
 
-export type LutTag =
-  | 'bw'
-  | 'cinematic'
-  | 'natural'
-  | 'vibrant'
-  | 'stylised'
-  | 'muted'
-  | 'warm'
-  | 'cool'
-  | 'conversion'
-  | 'leica'
-  | 'fuji'
-  | 'hasselblad'
-  | 'film'
-  | 'colorLab'
-  | 'logLook';
+export type LutTag = 'bw' | 'cinematic' | 'natural' | 'vibrant' | 'stylised' | 'muted' | 'warm' | 'cool' | 'conversion';
 
 export const LUT_TAGS: Array<LutTag> = [
   'bw',
@@ -33,12 +18,6 @@ export const LUT_TAGS: Array<LutTag> = [
   'warm',
   'cool',
   'conversion',
-  'leica',
-  'fuji',
-  'hasselblad',
-  'film',
-  'colorLab',
-  'logLook',
 ];
 
 // Words, lower case, that put a look in a category when they appear in its name.
@@ -126,14 +105,6 @@ const NAME_RULES: Array<[LutTag, Array<string>]> = [
   ],
 ];
 
-const SOURCE_RULES: Array<[LutTag, Array<string>]> = [
-  ['colorLab', ['colorlab_hdr', 'color lab', 'lumix']],
-  ['leica', ['leica', 'l-log', 'the_artist']],
-  ['fuji', ['flog2c', 'fuji', 'velvia', 'provia', 'astia', 'acros']],
-  ['hasselblad', ['hasselblad']],
-  ['film', ['cineon', 'cnst800', 'continental', 'cuban', 'kodak', '2383', 'agfa', 'ektar', 'aerocolor']],
-];
-
 // Thresholds read off the numbers of look cubes that output V-Log codes (the HDR-adapted looks). Display-referred cubes
 // have a different scale, so the numeric tags are only given to log-in, log-out looks.
 const MONO = 0.06;
@@ -141,16 +112,13 @@ const MUTED_MAX = 0.17;
 const WARM_MIN = 0.04;
 const COOL_MAX = -0.04;
 
-const cleanName = (entry: LutEntry) => entry.name.replace(/^(?:londonhdr|colorlab_hdr|looklab)_*/i, '').toLowerCase();
+const cleanName = (entry: LutEntry) => entry.name.replace(/_hdr$/i, '').toLowerCase();
 
 export const tagsOf = (entry: LutEntry, traits?: LutTraits): Set<LutTag> => {
   const name = cleanName(entry);
-  const path = `${entry.folder ?? ''}/${entry.name}`.toLowerCase();
   const tags = new Set<LutTag>();
   for (const [tag, words] of NAME_RULES) if (words.some((word) => name.includes(word))) tags.add(tag);
-  for (const [tag, words] of SOURCE_RULES) if (words.some((word) => path.includes(word))) tags.add(tag);
   if (entry.logToLog) {
-    tags.add('logLook');
     if (traits) {
       tags.delete('bw');
       if (traits.colourfulness < MONO) tags.add('bw');

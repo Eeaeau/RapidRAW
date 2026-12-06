@@ -3078,13 +3078,7 @@
         "muted": "Muted",
         "warm": "Warm",
         "cool": "Cool",
-        "conversion": "Conversion",
-        "leica": "Leica",
-        "fuji": "Fujifilm",
-        "hasselblad": "Hasselblad",
-        "film": "Film / print",
-        "colorLab": "Lumix Color Lab",
-        "logLook": "Log looks (HDR-ready)"
+        "conversion": "Conversion"
       },
       "clearTags": "Clear tags",
       "matchesFootage": "Made for {{log}} footage",
@@ -3104,8 +3098,7 @@
       "create": "Create",
       "previous": "Previous LUT",
       "next": "Next LUT",
-      "category": "Category",
-      "allCategories": "All categories",
+      "allCategories": "All sources",
       "largeThumbnails": "Larger thumbnails",
       "sort": {
         "listed": "Order: as listed",

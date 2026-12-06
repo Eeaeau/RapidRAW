@@ -14,7 +14,6 @@ import {
   ListOrdered,
   ImageOff,
   RefreshCw,
-  Search,
   Star,
   Upload,
   X,
@@ -25,6 +24,7 @@ import { useTranslation } from 'react-i18next';
 import { AnimatePresence, motion } from 'framer-motion';
 import { useContextMenu } from '../../context/ContextMenuContext';
 import { toast } from 'react-toastify';
+import SearchField from '../ui/SearchField';
 import Dropdown from '../ui/Dropdown';
 import Slider from '../ui/Slider';
 import Switch from '../ui/Switch';
@@ -137,6 +137,7 @@ export default function LUTControl({
   const [favorites, setFavorites] = useState<Set<string>>(() => new Set(readStringList(FAVORITES_KEY)));
   const [recent, setRecent] = useState<string[]>(() => readStringList(RECENT_KEY).slice(0, MAX_RECENT));
   const previewCache = useRef<Map<string, Map<string, string | null>>>(new Map());
+  const requestedTraits = useRef<Set<string>>(new Set());
   const expandedRef = useRef<HTMLDivElement>(null);
   const hoverPreview = useHoverPreview();
   const inProject = useVideoKind() === 'project';
@@ -152,17 +153,24 @@ export default function LUTControl({
   };
   const isLocked = (entry: LutEntry) => inProject && isCameraLut(entry) && entry.path !== lutPath;
 
-  const toggleFavorite = (path: string) => {
+  const updateFavorites = (change: (next: Set<string>) => Set<string> | void) => {
     setFavorites((previous) => {
-      const next = new Set(previous);
-      if (next.has(path)) {
-        next.delete(path);
-      } else {
-        next.add(path);
-      }
+      const next = change(new Set(previous)) ?? previous;
       writeStringList(FAVORITES_KEY, Array.from(next));
       return next;
     });
+  };
+
+  const toggleFavorite = (path: string) =>
+    updateFavorites((next) => {
+      if (!next.delete(path)) next.add(path);
+      return next;
+    });
+
+  const resetPreviews = () => {
+    previewCache.current.clear();
+    setPreviews({});
+    setVisiblePaths(new Set());
   };
 
   const rememberRecent = (path: string) => {
@@ -171,6 +179,20 @@ export default function LUTControl({
       writeStringList(RECENT_KEY, next);
       return next;
     });
+  };
+
+  const removeLuts = async (paths: string[]) => {
+    let list: LutEntry[] | null = null;
+    try {
+      for (const path of paths) {
+        list = await invoke<LutEntry[]>('remove_lut', { path });
+        forgetCameraLut(path);
+        if (path === lutPath) onClear();
+      }
+    } finally {
+      if (list) setEntries(list);
+      resetPreviews();
+    }
   };
 
   const handleContextMenu = (event: React.MouseEvent, entry: LutEntry) => {
@@ -186,18 +208,7 @@ export default function LUTControl({
         isDestructive: true,
         onClick: async () => {
           try {
-            const updatedList = await invoke<LutEntry[]>('remove_lut', { path: entry.path });
-            setEntries(updatedList);
-            forgetCameraLut(entry.path);
-            setPreviews((prev) => {
-              const next = { ...prev };
-              delete next[entry.path];
-              return next;
-            });
-            previewCache.current.clear();
-            if (entry.path === lutPath) {
-              onClear();
-            }
+            await removeLuts([entry.path]);
           } catch (err) {
             console.error('Failed to remove LUT:', err);
             toast.error(String(err));
@@ -232,22 +243,21 @@ export default function LUTControl({
     });
     if (sort === 'listed') return matching;
     return [...matching].sort((a, b) => (sort === 'asc' ? compareNames(a, b) : compareNames(b, a)));
-  }, [entries, search, sort, category, activeTags, traits]);
+  }, [entries, search, sort, category, activeTags, traits, footageLog]);
 
   // The colour character (muted, warm, cool, black and white) of log-in, log-out looks is read from their numbers once.
   useEffect(() => {
-    const wanted = entries.filter((entry) => entry.logToLog && !traits[entry.path]).map((entry) => entry.path);
+    const wanted = entries
+      .filter((entry) => entry.logToLog && !traits[entry.path] && !requestedTraits.current.has(entry.path))
+      .map((entry) => entry.path);
     if (wanted.length === 0) return;
-    let cancelled = false;
+    wanted.forEach((path) => requestedTraits.current.add(path));
     invoke<LutTraits[]>('describe_luts', { paths: wanted })
       .then((found) => {
-        if (!cancelled)
+        if (found.length > 0)
           setTraits((previous) => ({ ...previous, ...Object.fromEntries(found.map((item) => [item.path, item])) }));
       })
       .catch((err) => console.error('Failed to read LUT traits:', err));
-    return () => {
-      cancelled = true;
-    };
   }, [entries, traits]);
 
   const tagCounts = useMemo(() => {
@@ -283,9 +293,10 @@ export default function LUTControl({
     setVisiblePaths(new Set());
   }, [previewKey]);
 
+  const filteredKey = useMemo(() => filteredEntries.map((entry) => entry.path).join('|'), [filteredEntries]);
   useEffect(() => {
     setVisiblePaths(new Set());
-  }, [filteredEntries]);
+  }, [filteredKey]);
 
   useEffect(() => {
     if (!isExpanded) return;
@@ -434,10 +445,8 @@ export default function LUTControl({
         sourcePaths: validPaths,
         folder: targetFolder ?? null,
       });
-      previewCache.current.clear();
+      resetPreviews();
       setEntries(list);
-      setPreviews({});
-      setVisiblePaths(new Set());
     } catch (err) {
       console.error('Failed to import LUTs:', err);
       toast.error(t('ui.lut.importFailed'));
@@ -454,9 +463,7 @@ export default function LUTControl({
   };
 
   const handleRefresh = async () => {
-    previewCache.current.clear();
-    setPreviews({});
-    setVisiblePaths(new Set());
+    resetPreviews();
     await useLutStore.getState().refresh();
   };
 
@@ -536,10 +543,8 @@ export default function LUTControl({
 
   const bulkFavorite = () => {
     const allFavorite = selectedEntries.every((entry) => favorites.has(entry.path));
-    setFavorites((previous) => {
-      const next = new Set(previous);
+    updateFavorites((next) => {
       selectedEntries.forEach((entry) => (allFavorite ? next.delete(entry.path) : next.add(entry.path)));
-      writeStringList(FAVORITES_KEY, Array.from(next));
       return next;
     });
   };
@@ -552,19 +557,13 @@ export default function LUTControl({
       });
       const renamed = new Map(result.moved);
       const follow = (paths: string[]) => paths.map((path) => renamed.get(path) ?? path);
-      setFavorites((previous) => {
-        const next = new Set(follow(Array.from(previous)));
-        writeStringList(FAVORITES_KEY, Array.from(next));
-        return next;
-      });
+      updateFavorites((next) => new Set(follow(Array.from(next))));
       setRecent((previous) => {
         const next = follow(previous);
         writeStringList(RECENT_KEY, next);
         return next;
       });
-      previewCache.current.clear();
-      setPreviews({});
-      setVisiblePaths(new Set());
+      resetPreviews();
       setEntries(result.entries);
       const current = lutPath ? renamed.get(lutPath) : undefined;
       if (current)
@@ -584,16 +583,7 @@ export default function LUTControl({
       return;
     }
     try {
-      let list: LutEntry[] | null = null;
-      for (const entry of selectedCustom) {
-        list = await invoke<LutEntry[]>('remove_lut', { path: entry.path });
-        forgetCameraLut(entry.path);
-        if (entry.path === lutPath) onClear();
-      }
-      if (list) setEntries(list);
-      previewCache.current.clear();
-      setPreviews({});
-      setVisiblePaths(new Set());
+      await removeLuts(selectedCustom.map((entry) => entry.path));
       exitSelectMode();
     } catch (err) {
       console.error('Failed to remove LUTs:', err);
@@ -646,7 +636,9 @@ export default function LUTControl({
           onMouseLeave={hoverPreview.leave}
           onClick={(event) => handleSwatchClick(entry, event)}
           onContextMenu={entry.isBuiltIn ? undefined : (e) => handleContextMenu(e, entry)}
+          type="button"
           aria-disabled={locked}
+          aria-pressed={selectMode ? selected.has(entry.path) : undefined}
           className={`w-full flex flex-col rounded-md overflow-hidden bg-bg-tertiary border-2 transition-colors text-left ${
             isSelected
               ? 'border-accent'
@@ -677,7 +669,9 @@ export default function LUTControl({
             )}
           </div>
           <span className="w-full px-1.5 py-1 text-[10px] leading-3 text-text-secondary truncate">
-            {matchesFootage(entry) && <span className="text-accent">● </span>}
+            {matchesFootage(entry) && (
+              <span className="inline-block w-1.5 h-1.5 mr-1 rounded-full bg-accent align-middle" />
+            )}
             {entry.name}
           </span>
         </button>
@@ -685,7 +679,7 @@ export default function LUTControl({
           <div
             className={clsx(
               'absolute top-1 left-1 z-10 w-4 h-4 rounded border-2 pointer-events-none',
-              selected.has(entry.path) ? 'bg-accent border-accent' : 'bg-black/45 border-white/70',
+              selected.has(entry.path) ? 'bg-accent border-accent' : 'bg-bg-tertiary border-text-secondary',
             )}
           />
         )}
@@ -696,13 +690,13 @@ export default function LUTControl({
             toggleFavorite(entry.path);
           }}
           className={clsx(
-            'absolute top-1 right-1 z-10 p-1 rounded-full bg-black/45 hover:bg-black/70 transition-opacity',
+            'absolute top-1 right-1 z-10 p-1 rounded-full bg-bg-tertiary/80 hover:bg-bg-tertiary transition-opacity',
             isFavorite ? 'opacity-100' : 'opacity-70 md:opacity-0 md:group-hover:opacity-100 focus-visible:opacity-100',
           )}
           data-tooltip={isFavorite ? t('ui.lut.removeFavorite') : t('ui.lut.addFavorite')}
           aria-label={isFavorite ? t('ui.lut.removeFavorite') : t('ui.lut.addFavorite')}
         >
-          <Star size={11} className={isFavorite ? 'fill-amber-400 text-amber-400' : 'text-white/85'} />
+          <Star size={11} className={isFavorite ? 'fill-accent text-accent' : 'text-text-secondary'} />
         </button>
       </div>
     );
@@ -844,28 +838,7 @@ export default function LUTControl({
               }}
             >
               {(entries.length > 4 || search) && (
-                <div className="relative">
-                  <Search
-                    size={14}
-                    className="absolute left-2.5 top-1/2 -translate-y-1/2 text-text-secondary pointer-events-none"
-                  />
-                  <input
-                    type="text"
-                    value={search}
-                    onChange={(e) => setSearch(e.target.value)}
-                    placeholder={t('ui.lut.search')}
-                    className="w-full bg-bg-tertiary text-text-primary text-xs rounded-md pl-8 pr-7 py-1.5 placeholder:text-text-secondary/70 focus:outline-none focus:ring-1 focus:ring-accent"
-                  />
-                  {search && (
-                    <button
-                      onClick={() => setSearch('')}
-                      className="absolute right-2 top-1/2 -translate-y-1/2 text-text-secondary hover:text-text-primary transition-colors"
-                      data-tooltip={t('ui.lut.clearSearch')}
-                    >
-                      <X size={12} />
-                    </button>
-                  )}
-                </div>
+                <SearchField value={search} onChange={setSearch} placeholder={t('ui.lut.search')} />
               )}
 
               {entries.length > 4 && (
@@ -918,6 +891,8 @@ export default function LUTControl({
                     <LayoutGrid size={14} />
                   </button>
                   <button
+                    type="button"
+                    aria-pressed={selectMode}
                     onClick={() => (selectMode ? exitSelectMode() : setSelectMode(true))}
                     className={clsx(
                       'p-1 rounded-md bg-bg-tertiary transition-colors hover:text-accent',
@@ -938,6 +913,8 @@ export default function LUTControl({
                     return (
                       <button
                         key={tag}
+                        type="button"
+                        aria-pressed={active}
                         onClick={() =>
                           setActiveTags((previous) => {
                             const next = new Set(previous);
@@ -999,7 +976,7 @@ export default function LUTControl({
                           </button>
                           <button
                             onClick={removeSelected}
-                            className="flex items-center gap-1 px-2 py-1 rounded-md bg-surface text-xs text-red-400 hover:text-red-300 transition-colors"
+                            className="flex items-center gap-1 px-2 py-1 rounded-md bg-surface text-xs text-red-400 hover:text-red-500 transition-colors"
                           >
                             <Trash2 size={12} />
                             {confirmRemove
