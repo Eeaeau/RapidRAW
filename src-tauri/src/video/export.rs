@@ -302,9 +302,20 @@ fn start_encoder(output: &Output) -> Result<(SyncSender<Vec<u8>>, Writer), Strin
         audio,
     })?;
     let (frames, queue) = sync_channel::<Vec<u8>>(QUEUED_FRAMES);
+    let mut meter = output
+        .video
+        .mastering_peak_nits
+        .and_then(|_| encoders::LightMeter::new(output.input_format, output.canvas));
     let writer = std::thread::spawn(move || {
         for (index, frame) in queue.into_iter().enumerate() {
+            if let Some(meter) = &mut meter {
+                meter.observe(&frame);
+            }
             muxer.write_video(&frame, index as i64, None)?;
+        }
+        if let Some(meter) = &meter {
+            let (max_cll, max_fall) = meter.result();
+            muxer.set_content_light(max_cll, max_fall);
         }
         muxer.finish()
     });

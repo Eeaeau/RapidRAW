@@ -147,6 +147,22 @@ pub fn mastering_max_nits(libav: &Libav, parameters: *const AVCodecParameters) -
     }
 }
 
+/// (MaxCLL, MaxFALL) from the stream's content light level side data, if present.
+pub fn content_light(libav: &Libav, parameters: *const AVCodecParameters) -> Option<(u32, u32)> {
+    unsafe {
+        let side = libav.codec.av_packet_side_data_get(
+            (*parameters).coded_side_data,
+            (*parameters).nb_coded_side_data,
+            AV_PKT_DATA_CONTENT_LIGHT_LEVEL,
+        );
+        if side.is_null() || (*side).size < 8 {
+            return None;
+        }
+        let [cll, fall] = std::ptr::read_unaligned((*side).data as *const [u32; 2]);
+        Some((cll, fall))
+    }
+}
+
 pub fn rotation(libav: &Libav, parameters: *const AVCodecParameters) -> Option<[i32; 9]> {
     unsafe {
         let side = libav.codec.av_packet_side_data_get(
@@ -202,6 +218,7 @@ fn stream_json(libav: &Libav, stream: *const AVStream) -> Value {
             "disposition": { "attached_pic": i32::from((*stream).disposition & ATTACHED_PIC != 0) },
             "side_data_list": side_data,
             "mastering_max_nits": mastering_max_nits(libav, parameters),
+            "content_light": content_light(libav, parameters).map(|(cll, fall)| json!({ "max_cll": cll, "max_fall": fall })),
         })
     }
 }

@@ -149,6 +149,7 @@ pub struct Muxer {
     time_base: (i32, i32),
     frame_duration: i64,
     durations: HashMap<i64, i64>,
+    content_light: Option<(u32, u32)>,
 }
 
 unsafe impl Send for Muxer {}
@@ -419,6 +420,7 @@ impl Muxer {
             time_base: spec.input.time_base,
             frame_duration,
             durations: HashMap::new(),
+            content_light: None,
         };
         if let Some((settings, mix)) = spec.audio {
             muxer.audio = Some(open_audio(libav, muxer.output.0, settings, mix)?);
@@ -610,8 +612,29 @@ impl Muxer {
         }
     }
 
+    /// MaxCLL and MaxFALL in nits, written as stream-level content light level data when the file is finished (the MP4 and
+    /// MKV muxers write clli and MaxCLL/MaxFALL elements from it).
+    pub fn set_content_light(&mut self, max_cll: u32, max_fall: u32) {
+        self.content_light = Some((max_cll, max_fall));
+    }
+
     pub fn finish(mut self) -> Result<(), String> {
         let libav = self.libav;
+        if let Some((max_cll, max_fall)) = self.content_light {
+            unsafe {
+                let parameters = (*self.video.stream).codecpar;
+                let side = libav.codec.av_packet_side_data_new(
+                    &mut (*parameters).coded_side_data,
+                    &mut (*parameters).nb_coded_side_data,
+                    AV_PKT_DATA_CONTENT_LIGHT_LEVEL,
+                    8,
+                    0,
+                );
+                if !side.is_null() {
+                    ptr::write((*side).data.cast::<[u32; 2]>(), [max_cll, max_fall]);
+                }
+            }
+        }
         unsafe {
             libav
                 .filter

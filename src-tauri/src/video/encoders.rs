@@ -248,6 +248,61 @@ fn pixel_format(info: &EncoderInfo, dynamic: Dynamic) -> &'static str {
     }
 }
 
+/// Measures MaxCLL and MaxFALL from packed 10-bit limited-range PQ frames. The light level comes from the decoded luma,
+/// which is at most the brightest channel, so for saturated highlights MaxCLL is a slight under-estimate; MaxFALL is the
+/// largest per-frame mean.
+pub struct LightMeter {
+    nits: Vec<f32>,
+    shift: u32,
+    pixels: usize,
+    max_nits: f32,
+    max_frame_mean: f64,
+}
+
+impl LightMeter {
+    pub fn new(pixel_format: &str, size: (u32, u32)) -> Option<Self> {
+        let shift = match pixel_format {
+            "p010le" | "p210le" => 6,
+            "yuv420p10le" | "yuv422p10le" => 0,
+            _ => return None,
+        };
+        let (m1, m2, c1, c2, c3) = (0.1593017578125f64, 78.84375f64, 0.8359375f64, 18.8515625f64, 18.6875f64);
+        let nits = (0..1024)
+            .map(|code| {
+                let e = ((code as f64 - 64.0) / 876.0).clamp(0.0, 1.0);
+                let p = e.powf(1.0 / m2);
+                (10_000.0 * ((p - c1).max(0.0) / (c2 - c3 * p)).powf(1.0 / m1)) as f32
+            })
+            .collect();
+        Some(Self {
+            nits,
+            shift,
+            pixels: size.0 as usize * size.1 as usize,
+            max_nits: 0.0,
+            max_frame_mean: 0.0,
+        })
+    }
+
+    pub fn observe(&mut self, frame: &[u8]) {
+        let Some(luma) = frame.get(..self.pixels * 2) else {
+            return;
+        };
+        let mut sum = 0f64;
+        for sample in luma.chunks_exact(2) {
+            let code = (u16::from_le_bytes([sample[0], sample[1]]) >> self.shift).min(1023) as usize;
+            let nits = self.nits[code];
+            self.max_nits = self.max_nits.max(nits);
+            sum += nits as f64;
+        }
+        self.max_frame_mean = self.max_frame_mean.max(sum / self.pixels.max(1) as f64);
+    }
+
+    /// (MaxCLL, MaxFALL) in whole nits, rounded up.
+    pub fn result(&self) -> (u32, u32) {
+        (self.max_nits.ceil() as u32, self.max_frame_mean.ceil() as u32)
+    }
+}
+
 pub fn packed_layout(pixel_format: &str) -> Option<PixelLayout> {
     let (chroma_shift, bits, interleaved) = match pixel_format {
         "yuv420p" => ((1, 1), 8, false),
@@ -605,9 +660,13 @@ mod mastering_tests {
                 },
                 audio: None,
             })?;
+            let mut meter = LightMeter::new(settings.pixel_format, size).expect("meter");
             for index in 0..8 {
+                meter.observe(&frame);
                 muxer.write_video(&frame, index, None)?;
             }
+            let (cll, fall) = meter.result();
+            muxer.set_content_light(cll, fall);
             muxer.finish()
         })();
         let probed = result.and_then(|_| libav::probe::probe(&libav, &path));
@@ -616,5 +675,29 @@ mod mastering_tests {
         let nits = probed["streams"][0]["mastering_max_nits"].as_f64();
         eprintln!("encoder {} mastering_max_nits {:?}", info.encoder, nits);
         assert_eq!(nits, Some(2000.0));
+        // code 512 (all 512<<6 samples) is mid grey in PQ; MaxCLL equals MaxFALL for a flat frame
+        let light = &probed["streams"][0]["content_light"];
+        eprintln!("content light {light}");
+        let (cll, fall) = (light["max_cll"].as_u64().unwrap(), light["max_fall"].as_u64().unwrap());
+        assert!(cll > 50 && cll < 300 && cll.abs_diff(fall) <= 1, "MaxCLL {cll} MaxFALL {fall}");
+    }
+}
+
+#[cfg(test)]
+mod light_meter_tests {
+    use super::*;
+
+    #[test]
+    fn neutral_codes_measure_as_the_expected_nits() {
+        // 573 is 203 nits, 723 is 1000 nits and 789 is 2000 nits in 10-bit limited-range PQ (see the parity tests).
+        let mut meter = LightMeter::new("yuv420p10le", (2, 1)).unwrap();
+        let mut frame = Vec::new();
+        for code in [573u16, 723u16] {
+            frame.extend(code.to_le_bytes());
+        }
+        meter.observe(&frame);
+        let (cll, fall) = meter.result();
+        assert!((995..=1010).contains(&cll), "MaxCLL {cll}");
+        assert!((595..=610).contains(&fall), "MaxFALL {fall}");
     }
 }
