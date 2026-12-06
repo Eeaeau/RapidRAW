@@ -6,4 +6,6 @@ pub mod output;
 pub mod pipelines;
 pub mod processor;
 #[cfg(test)]
+mod parity_test;
+#[cfg(test)]
 mod shader_check;
