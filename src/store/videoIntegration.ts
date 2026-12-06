@@ -1,6 +1,6 @@
 import { useEffect, useMemo } from 'react';
 import { invoke } from '@tauri-apps/api/core';
-import type { CameraLog } from '../types/video';
+import type { CameraLog, MediaRef } from '../types/video';
 import { useShallow } from 'zustand/react/shallow';
 import { useTranslation } from 'react-i18next';
 import i18n, { type TFunction } from 'i18next';
@@ -579,6 +579,19 @@ const editorClipKind = ({ session, project, editorItemId }: VideoState) => {
   const item = session && project ? locateItem(project, editorItemId)?.item : null;
   return project && item?.type === 'clip' ? (mediaOf(project, item.media)?.kind ?? null) : undefined;
 };
+
+/** The video footage being edited: the clip's media, or on a single opened clip its only media. */
+export const useEditedFootage = () =>
+  useVideoStore(
+    useShallow((state): { media: MediaRef | null } => {
+      const { session, project, editorItemId } = state;
+      if (!session || !project) return { media: null };
+      const item = locateItem(project, editorItemId)?.item;
+      const media =
+        item?.type === 'clip' ? mediaOf(project, item.media) : session.kind === 'clip' ? project.media[0] : null;
+      return { media: media && media.kind === 'video' && !media.timelapse ? media : null };
+    }),
+  );
 
 /** The camera log set on the clip being edited; on an adjustment layer, the log all video clips in the project share. */
 export const useEditedClipLog = () =>

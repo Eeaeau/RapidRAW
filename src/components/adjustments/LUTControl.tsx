@@ -31,8 +31,16 @@ import { useEditorStore } from '../../store/useEditorStore';
 import { useSettingsStore } from '../../store/useSettingsStore';
 import { useHoverPreview, withLut } from '../../hooks/useEditorActions';
 import type { CameraLog } from '../../types/video';
+import { LUT_TAGS, LutTag, LutTraits, tagsOf } from '../../utils/lutTags';
 import { LutEntry, isCameraLut, lutInputLog, useLutStore } from '../../store/useLutStore';
-import { forgetCameraLut, useEditedClipLog, useInstalledFrame, useVideoKind } from '../../store/videoIntegration';
+import {
+  forgetCameraLut,
+  useEditedClipLog,
+  useEditedFootage,
+  useInstalledFrame,
+  useVideoKind,
+} from '../../store/videoIntegration';
+import { CameraLogDropdown } from '../video/inspector/ItemSections';
 
 interface LutPreview {
   path: string;
@@ -43,7 +51,7 @@ interface LUTControlProps {
   lutPath: string | null;
   lutName: string | null;
   lutIntensity: number;
-  onLutSelect: (path: string, isBuiltIn: boolean) => void;
+  onLutSelect: (path: string, isBuiltIn: boolean, logToLog?: boolean) => void;
   onIntensityChange: (intensity: number) => void;
   logToLog: boolean;
   onLogToLogChange: (logToLog: boolean) => void;
@@ -112,6 +120,8 @@ export default function LUTControl({
   });
   const [large, setLarge] = useState(() => localStorage.getItem(LARGE_KEY) === '1');
   const [category, setCategory] = useState<string | null>(null);
+  const [activeTags, setActiveTags] = useState<Set<LutTag>>(new Set());
+  const [traits, setTraits] = useState<Record<string, LutTraits>>({});
   const [selectMode, setSelectMode] = useState(false);
   const [selected, setSelected] = useState<Set<string>>(new Set());
   const [lastClicked, setLastClicked] = useState<string | null>(null);
@@ -130,6 +140,7 @@ export default function LUTControl({
   const inProject = useVideoKind() === 'project';
   const installedFrame = useInstalledFrame();
   const footageLog = useEditedClipLog();
+  const footage = useEditedFootage().media;
   const footageLogName = footageLog ? t(`video.inspector.cameraLogs.${footageLog}`) : '';
   const logName = (log: CameraLog | null) => (log ? t(`video.inspector.cameraLogs.${log}`) : '');
   const matchesFootage = (entry: LutEntry) => footageLog !== null && lutInputLog(entry) === footageLog;
@@ -210,12 +221,40 @@ export default function LUTControl({
         (entry.isBuiltIn || (entry.folder?.trim() || '') !== category)
       )
         return false;
+      if (activeTags.size > 0) {
+        const tags = tagsOf(entry, traits[entry.path]);
+        if (![...activeTags].every((tag) => tags.has(tag))) return false;
+      }
       const name = entry.name.toLowerCase();
       return tokens.every((token) => name.includes(token));
     });
     if (sort === 'listed') return matching;
     return [...matching].sort((a, b) => (sort === 'asc' ? compareNames(a, b) : compareNames(b, a)));
-  }, [entries, search, sort, category]);
+  }, [entries, search, sort, category, activeTags, traits]);
+
+  // The colour character (muted, warm, cool, black and white) of log-in, log-out looks is read from their numbers once.
+  useEffect(() => {
+    const wanted = entries.filter((entry) => entry.logToLog && !traits[entry.path]).map((entry) => entry.path);
+    if (wanted.length === 0) return;
+    let cancelled = false;
+    invoke<LutTraits[]>('describe_luts', { paths: wanted })
+      .then((found) => {
+        if (!cancelled)
+          setTraits((previous) => ({ ...previous, ...Object.fromEntries(found.map((item) => [item.path, item])) }));
+      })
+      .catch((err) => console.error('Failed to read LUT traits:', err));
+    return () => {
+      cancelled = true;
+    };
+  }, [entries, traits]);
+
+  const tagCounts = useMemo(() => {
+    const counts = new Map<LutTag, number>();
+    entries.forEach((entry) =>
+      tagsOf(entry, traits[entry.path]).forEach((tag) => counts.set(tag, (counts.get(tag) ?? 0) + 1)),
+    );
+    return counts;
+  }, [entries, traits]);
 
   const categories = useMemo(
     () =>
@@ -438,7 +477,7 @@ export default function LUTControl({
       onClear();
     } else {
       rememberRecent(entry.path);
-      onLutSelect(entry.path, entry.isBuiltIn);
+      onLutSelect(entry.path, entry.isBuiltIn, entry.logToLog === true);
     }
   };
 
@@ -526,7 +565,8 @@ export default function LUTControl({
       setVisiblePaths(new Set());
       setEntries(result.entries);
       const current = lutPath ? renamed.get(lutPath) : undefined;
-      if (current) onLutSelect(current, false);
+      if (current)
+        onLutSelect(current, false, result.entries.find((entry) => entry.path === current)?.logToLog === true);
       setSelected(new Set(follow(Array.from(selected))));
       setMoveOpen(false);
       setNewFolder('');
@@ -587,7 +627,7 @@ export default function LUTControl({
         : usable[(index + direction + usable.length) % usable.length];
     hoverPreview.show(null);
     rememberRecent(target.path);
-    onLutSelect(target.path, target.isBuiltIn);
+    onLutSelect(target.path, target.isBuiltIn, target.logToLog === true);
   };
 
   const hasCustomLuts = entries.some((entry) => !entry.isBuiltIn);
@@ -691,6 +731,12 @@ export default function LUTControl({
 
   return (
     <div className="mb-2">
+      {footage && (
+        <div className="flex justify-between items-center mb-2">
+          <span className="text-sm font-medium text-text-secondary select-none">{t('video.inspector.cameraLog')}</span>
+          <CameraLogDropdown media={[footage]} className="w-full max-w-44" />
+        </div>
+      )}
       <div className="flex justify-between items-center">
         <span className="text-sm font-medium text-text-secondary select-none">{t('ui.lut.label')}</span>
         <div className="flex items-center gap-1">
@@ -887,6 +933,43 @@ export default function LUTControl({
                 </div>
               )}
 
+              {entries.length > 4 && tagCounts.size > 0 && (
+                <div className="flex flex-wrap gap-1">
+                  {LUT_TAGS.filter((tag) => tagCounts.has(tag)).map((tag) => {
+                    const active = activeTags.has(tag);
+                    return (
+                      <button
+                        key={tag}
+                        onClick={() =>
+                          setActiveTags((previous) => {
+                            const next = new Set(previous);
+                            if (next.has(tag)) next.delete(tag);
+                            else next.add(tag);
+                            return next;
+                          })
+                        }
+                        className={clsx(
+                          'px-1.5 py-0.5 rounded-full text-[10px] transition-colors',
+                          active
+                            ? 'bg-accent text-button-text'
+                            : 'bg-bg-tertiary text-text-secondary hover:text-text-primary',
+                        )}
+                      >
+                        {t(`ui.lut.tags.${tag}`)} <span className="opacity-60">{tagCounts.get(tag)}</span>
+                      </button>
+                    );
+                  })}
+                  {activeTags.size > 0 && (
+                    <button
+                      onClick={() => setActiveTags(new Set())}
+                      className="px-1.5 py-0.5 rounded-full text-[10px] text-text-secondary hover:text-accent"
+                    >
+                      {t('ui.lut.clearTags')}
+                    </button>
+                  )}
+                </div>
+              )}
+
               {selectMode && (
                 <div className="rounded-md bg-bg-tertiary p-2 space-y-2">
                   <div className="flex items-center justify-between text-xs text-text-secondary">
@@ -971,7 +1054,7 @@ export default function LUTControl({
                 </div>
               )}
 
-              {(search || category) && (
+              {(search || category || activeTags.size > 0) && (
                 <div className="px-1 text-[10px] text-text-secondary/80">
                   {t('ui.lut.resultCount', { count: filteredEntries.length })}
                 </div>

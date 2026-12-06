@@ -452,6 +452,9 @@ export interface ClipSettings {
   out: number | null;
   muted: boolean;
   thumbnail?: number | null;
+  /** Camera log (and camera LUT) set on a single opened clip, kept in its sidecar like trim points. */
+  log?: CameraLog | null;
+  lut?: string | null;
 }
 
 export interface ProjectThumbnail {

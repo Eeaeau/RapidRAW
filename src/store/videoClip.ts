@@ -1,5 +1,5 @@
 import i18n from 'i18next';
-import { ClipSettings, Ticks } from '../types/video';
+import { CameraLog, ClipSettings, Ticks } from '../types/video';
 import { clipSettingsOf, sequenceDuration, trimRange } from '../utils/video/model';
 import { frameTicks, snapTicks, ticksToSeconds } from '../utils/video/time';
 import { debouncedSetHistory, useEditorStore } from './useEditorStore';
@@ -11,10 +11,20 @@ export type TrimEdge = 'in' | 'out';
 const toSeconds = (ticks: Ticks) => Math.round(ticksToSeconds(ticks) * 1e6) / 1e6;
 
 const isDefault = (settings: ClipSettings) =>
-  settings.in === 0 && settings.out === null && !settings.muted && (settings.thumbnail ?? null) === null;
+  settings.in === 0 &&
+  settings.out === null &&
+  !settings.muted &&
+  (settings.thumbnail ?? null) === null &&
+  (settings.log ?? null) === null &&
+  (settings.lut ?? null) === null;
 
 const sameSettings = (a: ClipSettings, b: ClipSettings) =>
-  a.in === b.in && a.out === b.out && a.muted === b.muted && (a.thumbnail ?? null) === (b.thumbnail ?? null);
+  a.in === b.in &&
+  a.out === b.out &&
+  a.muted === b.muted &&
+  (a.thumbnail ?? null) === (b.thumbnail ?? null) &&
+  (a.log ?? null) === (b.log ?? null) &&
+  (a.lut ?? null) === (b.lut ?? null);
 
 const clipContext = () => {
   const { session, project } = getVideo();
@@ -35,6 +45,12 @@ const updateClipSettings = (update: (current: ClipSettings) => ClipSettings, lab
     return { adjustments, ...(state.showOriginal ? { showOriginal: false, previewOverride: null } : {}) };
   });
   debouncedSetHistory.flush();
+};
+
+/** Remember the camera log (or camera LUT) of a single opened clip, so it survives closing the clip. */
+export const setClipCameraInput = (log: CameraLog | null, lut: string | null) => {
+  if (getVideo().session?.kind !== 'clip') return;
+  updateClipSettings((current) => ({ ...current, log, lut }), i18n.t('video.inspector.cameraLog'));
 };
 
 export const setTrim = (edge: TrimEdge, time: Ticks) => {

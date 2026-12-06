@@ -1635,8 +1635,16 @@ const startClipSession = async (path: string, retryOffline = false) => {
   if (!isMovingVideo(info) || editorPath !== path || isProjectSession() || isClipOf(path) || !hasGpuRenderer())
     return false;
   const settings = { ...settingsFor(info), width: info.width, height: info.height };
-  const [withRef, ref] = addMedia(createProject(fileStem(path), settings), path, 'video');
-  const project = insertMainClips(withRef, [createClipItem(ref, info, settings, null)], 0);
+  const saved = useEditorStore.getState().adjustments.video;
+  const [withRef, plainRef] = addMedia(createProject(fileStem(path), settings), path, 'video', {
+    log: saved?.log ?? info.detectedLog,
+  });
+  const ref = saved?.lut ? { ...plainRef, lut: saved.lut } : plainRef;
+  const project = insertMainClips(
+    { ...withRef, media: withRef.media.map((media) => (media.id === ref.id ? ref : media)) },
+    [createClipItem(ref, info, settings, null)],
+    0,
+  );
   resetSessionState({ kind: 'clip', path }, project);
   const trim = clipTrim();
   if (trim?.in) setVideo({ playhead: clampPlayhead(project, secondsToTicks(trim.in)) });

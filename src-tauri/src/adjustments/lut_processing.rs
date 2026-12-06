@@ -282,6 +282,20 @@ pub struct LutEntry {
     pub path: String,
     pub is_built_in: bool,
     pub folder: Option<String>,
+    /// The file's header says it takes a camera log in and gives the same log out (a look for log footage, such as the
+    /// HDR-adapted V-Log looks), so it belongs in the log-in, log-out mode.
+    pub log_to_log: bool,
+}
+
+/// Numbers read from a look's output, used to tag it (black and white, muted, warm, cool).
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct LutTraits {
+    pub path: String,
+    /// Mean spread between the largest and smallest channel over the middle of the cube.
+    pub colourfulness: f32,
+    /// Mean red minus blue along the grey axis: positive is a warm cast, negative a cool one.
+    pub tint: f32,
 }
 
 #[derive(Debug, Clone, Deserialize)]
@@ -321,6 +335,79 @@ pub fn get_luts_dir(app_data_dir: &Path) -> anyhow::Result<PathBuf> {
         create_dir_all(&luts_dir)?;
     }
     Ok(luts_dir)
+}
+
+fn header_declares_log_in_log_out(path: &Path) -> bool {
+    use std::io::BufRead;
+    let Ok(file) = std::fs::File::open(path) else {
+        return false;
+    };
+    std::io::BufReader::new(file)
+        .lines()
+        .take(16)
+        .map_while(Result::ok)
+        .take_while(|line| {
+            let line = line.trim_start();
+            line.starts_with('#') || line.starts_with("TITLE") || line.is_empty()
+        })
+        .any(|line| {
+            let line = line.to_lowercase();
+            line.contains("log") && line.contains("input and output")
+        })
+}
+
+pub fn lut_traits(lut: &Lut) -> (f32, f32) {
+    let size = lut.size as usize;
+    let at = |i: usize| ((i as f32 / 8.0) * (size - 1) as f32).round() as usize;
+    let (mut chroma, mut count) = (0.0f32, 0u32);
+    for b in 2..7 {
+        for g in 2..7 {
+            for r in 2..7 {
+                let [x, y, z] = lut.texel(at(r), at(g), at(b));
+                chroma += x.max(y).max(z) - x.min(y).min(z);
+                count += 1;
+            }
+        }
+    }
+    let tint = (2..7)
+        .map(|i| {
+            let [r, _, b] = lut.texel(at(i), at(i), at(i));
+            r - b
+        })
+        .sum::<f32>()
+        / 5.0;
+    (chroma / count.max(1) as f32, tint)
+}
+
+static TRAITS: std::sync::OnceLock<Mutex<HashMap<(String, u64), LutTraits>>> = std::sync::OnceLock::new();
+
+/// Reads the colour character of each look from its numbers. Results are remembered per file and modification time, so only
+/// new or changed looks are parsed again.
+#[tauri::command]
+pub fn describe_luts(paths: Vec<String>) -> Vec<LutTraits> {
+    let cache = TRAITS.get_or_init(Default::default);
+    paths
+        .into_iter()
+        .filter_map(|path| {
+            let modified = std::fs::metadata(&path)
+                .and_then(|meta| meta.modified())
+                .ok()
+                .and_then(|time| time.duration_since(std::time::UNIX_EPOCH).ok())
+                .map_or(0, |d| d.as_secs());
+            let key = (path.clone(), modified);
+            if let Some(found) = cache.lock().unwrap_or_else(|e| e.into_inner()).get(&key) {
+                return Some(found.clone());
+            }
+            let lut = parse_lut_file(&path).ok()?;
+            if lut.size < 2 {
+                return None;
+            }
+            let (colourfulness, tint) = lut_traits(&lut);
+            let traits = LutTraits { path, colourfulness, tint };
+            cache.lock().unwrap_or_else(|e| e.into_inner()).insert(key, traits.clone());
+            Some(traits)
+        })
+        .collect()
 }
 
 pub fn list_luts_in_dir(dir: &Path, is_built_in: bool) -> anyhow::Result<Vec<LutEntry>> {
@@ -371,6 +458,7 @@ pub fn list_luts_in_dir(dir: &Path, is_built_in: bool) -> anyhow::Result<Vec<Lut
             path: strip_verbatim(path).to_string_lossy().into_owned(),
             is_built_in,
             folder,
+            log_to_log: extension == "cube" && header_declares_log_in_log_out(path),
         });
     }
 
@@ -1309,4 +1397,44 @@ pub fn export_adjustments_as_lut(
     let cube_lut = convert_image_to_cube_lut(&processed_lut, lut_size)?;
     ensure_export_not_cancelled(cancellation_token)?;
     Ok(cube_lut)
+}
+
+#[cfg(test)]
+mod header_tests {
+    use super::*;
+
+    #[test]
+    fn log_in_log_out_header_is_detected() {
+        let dir = tempfile::tempdir().unwrap();
+        let hdr = dir.path().join("hdr.cube");
+        std::fs::write(&hdr, "TITLE \"x\"
+# HDR adaptation; input AND output: Panasonic V-Log / V-Gamut (code values 0-1).
+LUT_3D_SIZE 2
+").unwrap();
+        let sdr = dir.path().join("sdr.cube");
+        std::fs::write(&sdr, "TITLE \"x\"
+# some SDR look
+LUT_3D_SIZE 2
+").unwrap();
+        assert!(header_declares_log_in_log_out(&hdr));
+        assert!(!header_declares_log_in_log_out(&sdr));
+    }
+
+    /// On the user's real HDR-adapted looks (skipped where they are not installed): a monochrome look reads as
+    /// colourless and a strongly toned one does not.
+    #[test]
+    fn traits_tell_monochrome_from_colour() {
+        let Some(base) = std::env::var_os("APPDATA").map(PathBuf::from) else { return };
+        let dir = base.join("io.github.CyberTimon.RapidRAW/luts/Looklab HDR");
+        let mono = dir.join("LONDONHDR__Leica_Monochrom_Natural_-_BWplusNAT.cube");
+        let teal = dir.join("LONDONHDR__Leica_TEAL_-_TEL.cube");
+        if !mono.is_file() || !teal.is_file() {
+            return;
+        }
+        let (mono_colour, _) = lut_traits(&parse_lut_file(mono.to_str().unwrap()).unwrap());
+        let (teal_colour, _) = lut_traits(&parse_lut_file(teal.to_str().unwrap()).unwrap());
+        println!("monochrom {mono_colour:.3}, teal {teal_colour:.3}");
+        assert!(mono_colour < 0.06, "monochrome colourfulness {mono_colour}");
+        assert!(teal_colour > mono_colour + 0.05, "teal {teal_colour} vs mono {mono_colour}");
+    }
 }

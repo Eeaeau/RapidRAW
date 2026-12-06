@@ -125,7 +125,7 @@ const withFrameOf = (next: Adjustments, frame: Adjustments): Adjustments => ({
 
 export const withLut = (
   adjustments: Adjustments,
-  lut: { path: string; name: string; isBuiltIn: boolean; size?: number },
+  lut: { path: string; name: string; isBuiltIn: boolean; size?: number; logToLog?: boolean },
 ): Adjustments => ({
   ...adjustments,
   lutPath: lut.path,
@@ -133,7 +133,7 @@ export const withLut = (
   lutSize: lut.size ?? adjustments.lutSize,
   lutIntensity: adjustments.lutPath ? (adjustments.lutIntensity ?? 100) : 100,
   lutIsSceneReferred: lut.isBuiltIn,
-  lutLogToLog: false,
+  lutLogToLog: lut.logToLog === true,
   activeTools: setToolActive(getActiveTools(adjustments), 'lut', true),
 });
 
@@ -336,7 +336,7 @@ export function useEditorActions() {
   );
 
   const handleLutSelect = useCallback(
-    async (path: string, isBuiltIn: boolean = false) => {
+    async (path: string, isBuiltIn: boolean = false, logToLog: boolean = false) => {
       const isAndroid = useSettingsStore.getState().osPlatform === 'android';
       try {
         const result: { size: number } = await invoke('load_and_parse_lut', { path });
@@ -344,7 +344,7 @@ export function useEditorActions() {
           isAndroid && path.startsWith('content://')
             ? await invoke<string>('resolve_android_content_uri_name', { uriStr: path })
             : path.split(/[\\/]/).pop() || 'LUT';
-        setAdjustments((prev: Adjustments) => withLut(prev, { path, name, isBuiltIn, size: result.size }));
+        setAdjustments((prev: Adjustments) => withLut(prev, { path, name, isBuiltIn, size: result.size, logToLog }));
       } catch (err) {
         toast.error(`Failed to load LUT: ${err}`);
       }

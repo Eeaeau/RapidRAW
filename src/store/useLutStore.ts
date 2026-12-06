@@ -7,6 +7,8 @@ export interface LutEntry {
   path: string;
   isBuiltIn: boolean;
   folder?: string | null;
+  /** The file's header says it takes a camera log in and gives it out again: it belongs in log-in, log-out mode. */
+  logToLog?: boolean;
 }
 
 const CAMERA_LOG_NAME =
@@ -20,7 +22,8 @@ const FILM_TO_VIDEO = /film[-_ ]to[-_ ](?:extended[-_ ])?video/i;
 const LOG_TO = /^(.*?)[-_ ]to[-_ ](.*)$/i;
 
 export const isCameraLut = (entry: LutEntry) => {
-  if (entry.isBuiltIn || !CAMERA_LOG_NAME.test(entry.name)) return false;
+  // A look that declares log in and log out is a look, whatever its name says ("ARRI_LogC2Video_Classic709_VLog").
+  if (entry.isBuiltIn || entry.logToLog || !CAMERA_LOG_NAME.test(entry.name)) return false;
   if (FILM_TO_VIDEO.test(entry.name)) return true;
   const split = LOG_TO.exec(entry.name);
   if (split) return CAMERA_LOG_NAME.test(split[1]) && STANDARD_PICTURE.test(split[2]);
@@ -47,6 +50,8 @@ const INPUT_LOGS: Array<[CameraLog, RegExp]> = [
 
 export const lutInputLog = (entry: LutEntry): CameraLog | null => {
   if (entry.isBuiltIn) return null;
+  // Log-in, log-out looks (the HDR-adapted ones) take Panasonic V-Log, whatever the name of the source look says.
+  if (entry.logToLog) return 'vLog';
   const start = entry.name.split(/[-_ ]to[-_ ]/i)[0];
   return INPUT_LOGS.find(([, pattern]) => pattern.test(start))?.[0] ?? null;
 };
@@ -65,7 +70,8 @@ const sameEntries = (a: Array<LutEntry>, b: Array<LutEntry>) =>
       entry.path === b[i].path &&
       entry.name === b[i].name &&
       entry.isBuiltIn === b[i].isBuiltIn &&
-      entry.folder === b[i].folder,
+      entry.folder === b[i].folder &&
+      entry.logToLog === b[i].logToLog,
   );
 
 export const useLutStore = create<LutState>((set, get) => ({

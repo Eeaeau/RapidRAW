@@ -52,7 +52,7 @@ interface EffectsPanelProps {
   adjustments: Adjustments;
   isForMask?: boolean;
   setAdjustments(adjustments: Partial<Adjustments> | ((prev: Adjustments) => Adjustments)): void;
-  handleLutSelect(path: string, isSceneReferred: boolean): void;
+  handleLutSelect(path: string, isSceneReferred: boolean, logToLog?: boolean): void;
   appSettings: AppSettings | null;
   onDragStateChange?: (isDragging: boolean) => void;
 }

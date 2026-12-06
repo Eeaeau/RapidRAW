@@ -1,6 +1,7 @@
 import { useEffect, useRef } from 'react';
 import { useShallow } from 'zustand/react/shallow';
 import { useTranslation } from 'react-i18next';
+import { setClipCameraInput } from '../../../store/videoClip';
 import ColorField from '../../ui/ColorField';
 import {
   AlignCenter,
@@ -801,7 +802,7 @@ const hasCameraLog = (media: MediaRef | null): media is MediaRef => media?.kind 
 
 const isCameraLog = (value: string): value is CameraLog => (CAMERA_LOGS as ReadonlyArray<string>).includes(value);
 
-function CameraLogDropdown({ media, className }: { media: Array<MediaRef>; className: string }) {
+export function CameraLogDropdown({ media, className }: { media: Array<MediaRef>; className: string }) {
   const { t } = useTranslation();
   const detected = useVideoStore(useShallow((state) => media.map((ref) => state.media[ref.path]?.detectedLog)));
   const luts = useLutStore((state) => state.entries);
@@ -834,6 +835,7 @@ function CameraLogDropdown({ media, className }: { media: Array<MediaRef>; class
             ? { lut: value }
             : { log: null, lut: null };
         editProject((current) => media.reduce((next, ref) => patchMedia(next, ref.id, patch), current));
+        setClipCameraInput(isCameraLog(value) ? value : null, !isCameraLog(value) && value ? value : null);
       }}
     />
   );
