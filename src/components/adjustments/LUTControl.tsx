@@ -1,7 +1,23 @@
 import { open } from '@tauri-apps/plugin-dialog';
 import { Channel, invoke } from '@tauri-apps/api/core';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { ChevronDown, FolderOpen, ImageOff, RefreshCw, Search, Star, Upload, X, Trash2 } from 'lucide-react';
+import {
+  ArrowDownAZ,
+  ArrowUpAZ,
+  ChevronDown,
+  ChevronLeft,
+  ChevronRight,
+  FolderOpen,
+  LayoutGrid,
+  ListOrdered,
+  ImageOff,
+  RefreshCw,
+  Search,
+  Star,
+  Upload,
+  X,
+  Trash2,
+} from 'lucide-react';
 import clsx from 'clsx';
 import { useTranslation } from 'react-i18next';
 import { AnimatePresence, motion } from 'framer-motion';
@@ -33,6 +49,14 @@ interface LUTControlProps {
 }
 
 const PREVIEW_SIZE = 112;
+const PREVIEW_SIZE_LARGE = 224;
+type LutSort = 'listed' | 'asc' | 'desc';
+const SORT_KEY = 'rapidraw.lut.sort';
+const LARGE_KEY = 'rapidraw.lut.large';
+const BUILT_IN_CATEGORY = '__builtin';
+const nextSort = (sort: LutSort): LutSort => (sort === 'listed' ? 'asc' : sort === 'asc' ? 'desc' : 'listed');
+const compareNames = (a: LutEntry, b: LutEntry) =>
+  a.name.localeCompare(b.name, undefined, { numeric: true, sensitivity: 'base' }) || a.path.localeCompare(b.path);
 const PREVIEW_CACHE_IMAGES = 8;
 const SUPPORTED_EXTENSIONS = ['cube', '3dl', 'png', 'jpg', 'jpeg', 'tiff'];
 const FAVORITES_KEY = 'rapidraw.lut.favorites';
@@ -78,6 +102,14 @@ export default function LUTControl({
   const entries = useLutStore((state) => state.entries);
   const setEntries = useLutStore((state) => state.setEntries);
   const [search, setSearch] = useState('');
+  const [sort, setSort] = useState<LutSort>(() => {
+    const stored = localStorage.getItem(SORT_KEY);
+    return stored === 'asc' || stored === 'desc' ? stored : 'listed';
+  });
+  const [large, setLarge] = useState(() => localStorage.getItem(LARGE_KEY) === '1');
+  const [category, setCategory] = useState<string | null>(null);
+  const previewSize = large ? PREVIEW_SIZE_LARGE : PREVIEW_SIZE;
+  const gridClass = large ? 'grid grid-cols-2 gap-2' : 'grid grid-cols-3 gap-2';
   const [previews, setPreviews] = useState<Record<string, string | null>>({});
   const [visiblePaths, setVisiblePaths] = useState<Set<string>>(new Set());
   const [favorites, setFavorites] = useState<Set<string>>(() => new Set(readStringList(FAVORITES_KEY)));
@@ -150,14 +182,29 @@ export default function LUTControl({
 
   const filteredEntries = useMemo(() => {
     const tokens = search.trim().toLowerCase().split(/\s+/).filter(Boolean);
-    if (tokens.length === 0) return entries;
-    return entries.filter((entry) => {
+    const matching = entries.filter((entry) => {
+      if (category === BUILT_IN_CATEGORY && !entry.isBuiltIn) return false;
+      if (category && category !== BUILT_IN_CATEGORY && (entry.isBuiltIn || (entry.folder?.trim() || '') !== category))
+        return false;
       const name = entry.name.toLowerCase();
       return tokens.every((token) => name.includes(token));
     });
-  }, [entries, search]);
+    if (sort === 'listed') return matching;
+    return [...matching].sort((a, b) => (sort === 'asc' ? compareNames(a, b) : compareNames(b, a)));
+  }, [entries, search, sort, category]);
 
-  const previewKey = `${selectedImagePath ?? ''}#${installedFrame ?? ''}`;
+  const categories = useMemo(
+    () =>
+      Array.from(new Set(entries.filter((entry) => !entry.isBuiltIn).map((entry) => entry.folder?.trim() || '')))
+        .filter(Boolean)
+        .sort((a, b) => a.localeCompare(b)),
+    [entries],
+  );
+  useEffect(() => {
+    if (category && category !== BUILT_IN_CATEGORY && !categories.includes(category)) setCategory(null);
+  }, [categories, category]);
+
+  const previewKey = `${selectedImagePath ?? ''}#${installedFrame ?? ''}#${previewSize}`;
 
   useEffect(() => {
     setPreviews({});
@@ -247,7 +294,7 @@ export default function LUTControl({
     const timer = window.setTimeout(() => {
       invoke('generate_lut_previews', {
         luts: missing.map((entry) => ({ path: entry.path, isBuiltIn: entry.isBuiltIn })),
-        size: PREVIEW_SIZE,
+        size: previewSize,
         onPreview,
       }).catch((err) => console.error('Failed to generate LUT previews:', err));
     }, 120);
@@ -257,7 +304,7 @@ export default function LUTControl({
       cancelAnimationFrame(frame);
       window.clearTimeout(timer);
     };
-  }, [isExpanded, selectedImagePath, isImageReady, visibleEntries, installedFrame, previewKey]);
+  }, [isExpanded, selectedImagePath, isImageReady, visibleEntries, installedFrame, previewKey, previewSize]);
 
   useEffect(() => {
     useLutStore.setState({ browsing: isExpanded });
@@ -382,6 +429,21 @@ export default function LUTControl({
     return Array.from(groups.entries()).sort(([a], [b]) => a.localeCompare(b));
   })();
 
+  // Prev/next follow what the list shows, top to bottom, and skip looks that are locked as camera conversions.
+  const displayOrder = [...favoriteLuts, ...recentLuts, ...builtInLuts, ...customFolders.flatMap(([, group]) => group)];
+  const stepLut = (direction: 1 | -1) => {
+    const usable = displayOrder.filter((entry) => !isLocked(entry) || entry.path === lutPath);
+    if (usable.length === 0) return;
+    const index = usable.findIndex((entry) => entry.path === lutPath);
+    const target =
+      index < 0
+        ? usable[direction === 1 ? 0 : usable.length - 1]
+        : usable[(index + direction + usable.length) % usable.length];
+    hoverPreview.show(null);
+    rememberRecent(target.path);
+    onLutSelect(target.path, target.isBuiltIn);
+  };
+
   const hasCustomLuts = entries.some((entry) => !entry.isBuiltIn);
 
   const renderSwatch = (entry: LutEntry) => {
@@ -457,7 +519,7 @@ export default function LUTControl({
           )}
         </div>
       )}
-      <div className="grid grid-cols-3 gap-2">{groupEntries.map(renderSwatch)}</div>
+      <div className={gridClass}>{groupEntries.map(renderSwatch)}</div>
     </div>
   );
 
@@ -474,6 +536,26 @@ export default function LUTControl({
             >
               <X size={14} />
             </button>
+          )}
+          {entries.length > 1 && (
+            <>
+              <button
+                onClick={() => stepLut(-1)}
+                className="p-0.5 text-text-secondary hover:text-accent transition-colors"
+                data-tooltip={t('ui.lut.previous')}
+                aria-label={t('ui.lut.previous')}
+              >
+                <ChevronLeft size={14} />
+              </button>
+              <button
+                onClick={() => stepLut(1)}
+                className="p-0.5 text-text-secondary hover:text-accent transition-colors"
+                data-tooltip={t('ui.lut.next')}
+                aria-label={t('ui.lut.next')}
+              >
+                <ChevronRight size={14} />
+              </button>
+            </>
           )}
           <button
             onClick={() => setIsExpanded((value) => !value)}
@@ -567,7 +649,60 @@ export default function LUTControl({
                 </div>
               )}
 
-              {search && (
+              {entries.length > 4 && (
+                <div className="flex items-center gap-1.5">
+                  <select
+                    value={category ?? ''}
+                    onChange={(e) => setCategory(e.target.value || null)}
+                    className="flex-1 min-w-0 bg-bg-tertiary text-text-primary text-xs rounded-md px-2 py-1 focus:outline-none focus:ring-1 focus:ring-accent"
+                    aria-label={t('ui.lut.category')}
+                  >
+                    <option value="">{t('ui.lut.allCategories')}</option>
+                    <option value={BUILT_IN_CATEGORY}>{t('ui.lut.filmEmulations')}</option>
+                    {categories.map((name) => (
+                      <option key={name} value={name}>
+                        {name}
+                      </option>
+                    ))}
+                  </select>
+                  <button
+                    onClick={() => {
+                      const next = nextSort(sort);
+                      setSort(next);
+                      localStorage.setItem(SORT_KEY, next);
+                    }}
+                    className="p-1 rounded-md bg-bg-tertiary text-text-secondary hover:text-accent transition-colors"
+                    data-tooltip={t(`ui.lut.sort.${sort}`)}
+                    aria-label={t(`ui.lut.sort.${sort}`)}
+                  >
+                    {sort === 'asc' ? (
+                      <ArrowDownAZ size={14} />
+                    ) : sort === 'desc' ? (
+                      <ArrowUpAZ size={14} />
+                    ) : (
+                      <ListOrdered size={14} />
+                    )}
+                  </button>
+                  <button
+                    onClick={() => {
+                      setLarge(!large);
+                      localStorage.setItem(LARGE_KEY, large ? '0' : '1');
+                      setPreviews({});
+                      setVisiblePaths(new Set());
+                    }}
+                    className={clsx(
+                      'p-1 rounded-md bg-bg-tertiary transition-colors hover:text-accent',
+                      large ? 'text-accent' : 'text-text-secondary',
+                    )}
+                    data-tooltip={t('ui.lut.largeThumbnails')}
+                    aria-label={t('ui.lut.largeThumbnails')}
+                  >
+                    <LayoutGrid size={14} />
+                  </button>
+                </div>
+              )}
+
+              {(search || category) && (
                 <div className="px-1 text-[10px] text-text-secondary/80">
                   {t('ui.lut.resultCount', { count: filteredEntries.length })}
                 </div>
@@ -582,7 +717,7 @@ export default function LUTControl({
                       <span className="text-sm font-medium text-text-secondary select-none block mb-2">
                         {t('ui.lut.favorites')}
                       </span>
-                      <div className="grid grid-cols-3 gap-2">{favoriteLuts.map(renderSwatch)}</div>
+                      <div className={gridClass}>{favoriteLuts.map(renderSwatch)}</div>
                     </div>
                   )}
 
@@ -591,7 +726,7 @@ export default function LUTControl({
                       <span className="text-sm font-medium text-text-secondary select-none block mb-2">
                         {t('ui.lut.recent')}
                       </span>
-                      <div className="grid grid-cols-3 gap-2">{recentLuts.map(renderSwatch)}</div>
+                      <div className={gridClass}>{recentLuts.map(renderSwatch)}</div>
                     </div>
                   )}
 
@@ -600,7 +735,7 @@ export default function LUTControl({
                       <span className="text-sm font-medium text-text-secondary select-none block mb-2">
                         {t('ui.lut.filmEmulations')}
                       </span>
-                      <div className="grid grid-cols-3 gap-2">{builtInLuts.map(renderSwatch)}</div>
+                      <div className={gridClass}>{builtInLuts.map(renderSwatch)}</div>
                     </div>
                   )}
 
@@ -654,7 +789,7 @@ export default function LUTControl({
                             renderCustomGroup(folder, folderEntries, true),
                           )}
 
-                          <div className="grid grid-cols-3 gap-2">
+                          <div className={gridClass}>
                             <button
                               onClick={() => handleImport()}
                               className="flex flex-col items-center justify-center gap-1.5 rounded-md bg-bg-tertiary border-2 border-dashed border-text-secondary/25 hover:border-accent text-text-secondary hover:text-text-primary transition-all duration-150 cursor-pointer aspect-square"

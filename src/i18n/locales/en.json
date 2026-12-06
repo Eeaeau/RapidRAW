@@ -3066,6 +3066,16 @@
     },
     "lut": {
       "addFavorite": "Add to favorites",
+      "previous": "Previous LUT",
+      "next": "Next LUT",
+      "category": "Category",
+      "allCategories": "All categories",
+      "largeThumbnails": "Larger thumbnails",
+      "sort": {
+        "listed": "Order: as listed",
+        "asc": "Order: A to Z",
+        "desc": "Order: Z to A"
+      },
       "clearLut": "Clear LUT",
       "clearSearch": "Clear search",
       "customLuts": "Custom LUTs",
