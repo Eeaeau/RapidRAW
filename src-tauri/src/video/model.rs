@@ -729,6 +729,9 @@ pub struct ProjectSettings {
     pub background: String,
     #[serde(default)]
     pub interpolation: Option<String>,
+    /// `basic`, `agx` or `aces`; ACES 2.0 when unset. One tone mapper for every strip of the project.
+    #[serde(default)]
+    pub tone_mapper: Option<String>,
 }
 
 #[derive(Deserialize, Clone, Debug)]

@@ -96,6 +96,18 @@ function CanvasSection({ project }: { project: VideoProject }) {
           }}
         />
       </FieldRow>
+      <FieldRow label={t('video.inspector.toneMapper')}>
+        <Dropdown<string>
+          className="w-full max-w-36"
+          options={[
+            { value: 'aces', label: t('adjustments.basic.mappers.aces') },
+            { value: 'agx', label: t('adjustments.basic.mappers.agx') },
+            { value: 'basic', label: t('adjustments.basic.mappers.basic') },
+          ]}
+          value={settings.toneMapper ?? 'aces'}
+          onChange={(toneMapper) => update({ toneMapper: toneMapper as CanvasSettings['toneMapper'] })}
+        />
+      </FieldRow>
       <InterpolationField
         value={settings.interpolation ?? 'none'}
         onChange={(interpolation) => update({ interpolation: interpolation === 'none' ? undefined : interpolation })}

@@ -327,6 +327,7 @@ export interface ProjectSettings {
   background: string;
   sampleRate: number;
   interpolation?: Interpolation;
+  toneMapper?: 'basic' | 'agx' | 'aces';
 }
 
 export interface Marker {

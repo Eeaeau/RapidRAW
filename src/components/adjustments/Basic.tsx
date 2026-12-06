@@ -5,6 +5,7 @@ import { useState, useMemo, memo } from 'react';
 import { useTranslation } from 'react-i18next';
 import { areSectionPropsEqual } from '../../utils/adjustments';
 import { useVideoKind } from '../../store/videoIntegration';
+import { useVideoStore } from '../../store/useVideoStore';
 
 interface BasicAdjustmentsProps {
   adjustments: Adjustments;
@@ -135,6 +136,7 @@ function BasicAdjustments({
 
   // strips in a project are always tone mapped with ACES 2.0, and a tone mapper on an adjustment layer would map twice
   const inProject = useVideoKind() === 'project';
+  const projectMapper = useVideoStore((state) => state.project?.settings.toneMapper ?? 'aces');
   const hideTonemapper = isForMask || appSettings?.tonemapperOverrideEnabled || inProject;
 
   return (
@@ -142,7 +144,7 @@ function BasicAdjustments({
       {inProject && (
         <div className="mb-3 flex justify-between text-sm">
           <span className="font-medium text-text-secondary">{t('adjustments.basic.toneMapper')}</span>
-          <span className="text-text-primary">{t('adjustments.basic.mappers.projectToneMapper')}</span>
+          <span className="text-text-primary">{t(`adjustments.basic.mappers.${projectMapper}`)}</span>
         </div>
       )}
       {hideTonemapper ? (
