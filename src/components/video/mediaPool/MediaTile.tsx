@@ -1,4 +1,4 @@
-import { memo, type MouseEvent, type ReactNode } from 'react';
+import { memo, useEffect, useRef, type MouseEvent, type ReactNode } from 'react';
 import { useDraggable } from '@dnd-kit/core';
 import { useTranslation } from 'react-i18next';
 import clsx from 'clsx';
@@ -7,6 +7,8 @@ import {
   Clapperboard,
   Gauge,
   Image as ImageIcon,
+  Pause,
+  Play,
   Plus,
   TriangleAlert,
   Video,
@@ -20,6 +22,7 @@ import { useProcessStore } from '../../../store/useProcessStore';
 import { useVideoStore } from '../../../store/useVideoStore';
 import { ProxyState } from '../../../store/videoProxies';
 import { mediaRangeWithin } from '../../../utils/video/edit';
+import { audioPreview, usePreviewingPath } from '../../../utils/video/audioPreview';
 import { fileName } from '../../../utils/video/model';
 import { formatDuration, secondsToTicks } from '../../../utils/video/time';
 import { ThumbnailBadges, ThumbnailRing } from '../../panel/library/ThumbnailParts';
@@ -105,6 +108,24 @@ function ProxyBadge({ proxy }: { proxy: ProxyState }) {
   );
 }
 
+function PreviewPlayhead() {
+  const ref = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    let frame = 0;
+    const tick = () => {
+      const progress = audioPreview.progress();
+      if (ref.current) {
+        ref.current.style.display = progress === null ? 'none' : '';
+        ref.current.style.left = `${(progress ?? 0) * 100}%`;
+      }
+      frame = requestAnimationFrame(tick);
+    };
+    tick();
+    return () => cancelAnimationFrame(frame);
+  }, []);
+  return <div ref={ref} className="absolute inset-y-0 z-10 w-0.5 -translate-x-1/2 bg-accent pointer-events-none" />;
+}
+
 function MediaTile({
   id,
   path,
@@ -137,6 +158,8 @@ function MediaTile({
     disabled: isMissing,
   });
 
+  const previewing = usePreviewingPath() === path;
+  const frameRef = useRef<HTMLDivElement>(null);
   const KindIcon = KIND_ICONS[kind];
   const shownRange = mediaRangeWithin(range, secondsToTicks(duration));
   const isRejected = flag === ImageFlag.Reject;
@@ -151,13 +174,22 @@ function MediaTile({
         isMissing ? 'cursor-pointer' : 'cursor-grab',
         isDragging && 'opacity-40',
       )}
-      onClick={(event) => onSelect?.(id, event)}
+      onClick={(event) => {
+        const frame = frameRef.current;
+        if (kind === 'audio' && !isMissing && frame?.contains(event.target as Node)) {
+          const rect = frame.getBoundingClientRect();
+          const fraction = (event.clientX - rect.left) / rect.width;
+          if (previewing) audioPreview.seek(fraction);
+          else void audioPreview.toggle(path, fraction);
+        }
+        onSelect?.(id, event);
+      }}
       onDoubleClick={() => (isMissing ? onLocate?.(id) : onActivate(id, path))}
       onContextMenu={(event) => onMenu(event, id, isMissing)}
       data-tooltip={tooltip ?? name}
       data-media-id={id}
     >
-      <div className="relative aspect-video rounded-md overflow-hidden bg-surface">
+      <div ref={frameRef} className="relative aspect-video rounded-md overflow-hidden bg-surface">
         {thumbnail ? (
           <img
             src={thumbnail}
@@ -203,6 +235,26 @@ function MediaTile({
             proxy && proxy.state !== 'none' && <ProxyBadge proxy={proxy} />
           )}
         </ThumbnailBadges>
+        {previewing && <PreviewPlayhead />}
+        {kind === 'audio' && !isMissing && (
+          <button
+            type="button"
+            className={clsx(
+              'absolute bottom-1.5 left-1.5 z-20 h-6 w-6 rounded-full flex items-center justify-center bg-accent text-button-text shadow-md transition-all focus-visible:opacity-100',
+              previewing ? 'opacity-100' : 'opacity-0 scale-90 group-hover:opacity-100 group-hover:scale-100',
+            )}
+            onPointerDown={(event) => event.stopPropagation()}
+            onClick={(event) => {
+              event.stopPropagation();
+              void audioPreview.toggle(path);
+            }}
+            onDoubleClick={(event) => event.stopPropagation()}
+            data-tooltip={t(previewing ? 'video.mediaPool.stopPreview' : 'video.mediaPool.preview')}
+            aria-label={t(previewing ? 'video.mediaPool.stopPreview' : 'video.mediaPool.preview')}
+          >
+            {previewing ? <Pause size={13} /> : <Play size={13} />}
+          </button>
+        )}
         {!isMissing && (
           <button
             type="button"

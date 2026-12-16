@@ -596,9 +596,14 @@ impl WgpuDisplay {
 
     fn render(&mut self, device: &wgpu::Device, queue: &wgpu::Queue) -> bool {
         if self.current_bind_group.is_none() && !self.standalone {
+            log_display_skip("no frame bound yet");
             return false;
         }
         if !self.standalone && self.rect_key != self.content_key {
+            log_display_skip(&format!(
+                "placed content {:?} differs from shown content {:?}",
+                self.rect_key, self.content_key
+            ));
             return false;
         }
         let output = match self.surface.get_current_texture() {
@@ -609,10 +614,16 @@ impl WgpuDisplay {
                 match self.surface.get_current_texture() {
                     wgpu::CurrentSurfaceTexture::Success(tex)
                     | wgpu::CurrentSurfaceTexture::Suboptimal(tex) => tex,
-                    _ => return false,
+                    other => {
+                        log_surface_miss("after reconfigure", &other);
+                        return false;
+                    }
                 }
             }
-            _ => return false,
+            other => {
+                log_surface_miss("acquire", &other);
+                return false;
+            }
         };
         let view = output
             .texture
@@ -679,6 +690,31 @@ impl WgpuDisplay {
         queue.submit(Some(encoder.finish()));
         queue.present(output);
         true
+    }
+}
+
+/// A frame that could not be shown because the swapchain refused a texture. Rate limited to one line a second,
+/// so a persistent refusal (a frozen picture while rendering carries on) is visible in the log.
+fn log_surface_miss(stage: &str, result: &wgpu::CurrentSurfaceTexture) {
+    let what = match result {
+        wgpu::CurrentSurfaceTexture::Timeout => "timeout",
+        wgpu::CurrentSurfaceTexture::Occluded => "occluded",
+        wgpu::CurrentSurfaceTexture::Outdated => "outdated",
+        wgpu::CurrentSurfaceTexture::Lost => "lost",
+        _ => "other",
+    };
+    log_display_skip(&format!("surface gave no texture ({stage}): {what}"));
+}
+
+fn log_display_skip(reason: &str) {
+    use std::sync::atomic::{AtomicU64, Ordering};
+    use std::time::{SystemTime, UNIX_EPOCH};
+    static LAST: AtomicU64 = AtomicU64::new(0);
+    let now = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map_or(0, |d| d.as_secs());
+    if LAST.swap(now, Ordering::Relaxed) != now {
+        log::warn!("Display frame not drawn: {reason}");
     }
 }
 

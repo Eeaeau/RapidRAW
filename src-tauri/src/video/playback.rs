@@ -698,7 +698,16 @@ fn play(
                     canvas,
                     ..settings.clone()
                 };
-                match engine.prepare(project, &wanted, &warm, &video.titles) {
+                let preparing = Instant::now();
+                let outcome = engine.prepare(project, &wanted, &warm, &video.titles);
+                if preparing.elapsed().as_millis() > 100 {
+                    log::warn!(
+                        "Playback prefetch at frame {} took {} ms",
+                        frame,
+                        preparing.elapsed().as_millis()
+                    );
+                }
+                match outcome {
                     Ok(false) => {}
                     Ok(true) => prepared = (wanted, canvas),
                     Err(error) => {
@@ -715,7 +724,18 @@ fn play(
             }
             let started = Instant::now();
             let loads = engine.media_loads();
+            let rendering = Instant::now();
             let slot = engine.render(project, frame, &settings, &video.titles)?;
+            if rendering.elapsed().as_millis() > 100 {
+                log::warn!(
+                    "Playback frame {} took {} ms to render (media loads {} -> {}, behind by {:.0} ms)",
+                    frame,
+                    rendering.elapsed().as_millis(),
+                    loads,
+                    engine.media_loads(),
+                    clock.map_or(0.0, |clock| (clock.elapsed().as_secs_f64() - due) * 1000.0)
+                );
+            }
             if engine.media_loads() != loads || looped || clock.is_none() || output_changed {
                 size.excuse(due);
             }

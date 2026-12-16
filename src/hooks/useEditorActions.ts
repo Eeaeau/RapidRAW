@@ -45,6 +45,7 @@ import {
   routeLookCopy,
   routeLookPaste,
   routeLookPatch,
+  videoKind,
 } from '../store/videoIntegration';
 
 export { debouncedSave, debouncedSetHistory };
@@ -318,7 +319,8 @@ export function useEditorActions() {
   }, [setAdjustments, setEditor, t]);
 
   const toggleCompare = useCallback(() => {
-    const mode = useSettingsStore.getState().appSettings?.compareMode ?? 'toggle';
+    const mode =
+      videoKind() === 'project' ? 'toggle' : (useSettingsStore.getState().appSettings?.compareMode ?? 'toggle');
     setEditor((state) =>
       state.showOriginal || state.compareView !== 'off'
         ? { showOriginal: false, previewOverride: null, compareView: 'off' }

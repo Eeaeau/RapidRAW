@@ -122,6 +122,7 @@ export enum Invokes {
   GetViewerFrame = 'get_viewer_frame',
   ReleaseViewerVideo = 'release_viewer_video',
   VideoAudioChunk = 'video_audio_chunk',
+  VideoAudioPreviewFile = 'video_audio_preview_file',
   VideoBeats = 'video_beats',
   VideoDuckCurves = 'video_duck_curves',
   VideoItemLoudness = 'video_item_loudness',

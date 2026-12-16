@@ -397,6 +397,15 @@ impl Feed {
                 })
             };
             let done = matches!(produced, Produced::End);
+            if done {
+                log::warn!(
+                    "Decoder for {} ended at frame {} (lane {}..{})",
+                    self.path.display(),
+                    index,
+                    from,
+                    until
+                );
+            }
             if sender.send(produced).is_err() || done {
                 return false;
             }
@@ -734,6 +743,12 @@ impl FrameStream {
                 }
                 Some(Produced::Failed(error)) => return Err(error),
                 Some(Produced::End) | None => {
+                    log::warn!(
+                        "Decoded frames of {} ran out before frame {} (next {}), the picture will hold",
+                        self.path.display(),
+                        frame,
+                        self.next_frame
+                    );
                     self.next_frame = u64::MAX;
                     break;
                 }

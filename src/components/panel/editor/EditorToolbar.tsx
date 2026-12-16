@@ -26,7 +26,7 @@ import { TextColors, TextVariants, TextWeights } from '../../../types/typography
 import { useLibraryStore } from '../../../store/useLibraryStore';
 import { useSettingsStore } from '../../../store/useSettingsStore';
 import { showPanel } from '../../../store/useUIStore';
-import { useCompareAvailable, useHistoryList, useVideoKind, useViewerHeader } from '../../../store/videoIntegration';
+import { useCompareToggleOnly, useHistoryList, useVideoKind, useViewerHeader } from '../../../store/videoIntegration';
 import { useDisplayStatus } from '../../../hooks/useDisplayStatus';
 import { useShortcut, useShortcuts } from '../../../hooks/useShortcuts';
 import { findGroupVariants, getVariantLabel } from '../../../utils/imageGrouping';
@@ -42,6 +42,7 @@ const COMPARE_MODES = [
 interface CompareButtonProps {
   compareMode: CompareMode;
   isComparing: boolean;
+  toggleOnly: boolean;
   onKeyDown(e: React.KeyboardEvent<HTMLButtonElement>): void;
   onSelectMode(mode: CompareMode): void;
   onToggle(): void;
@@ -77,7 +78,14 @@ function HdrButton({ onKeyDown }: { onKeyDown(e: React.KeyboardEvent<HTMLButtonE
   );
 }
 
-function CompareButton({ compareMode, isComparing, onKeyDown, onSelectMode, onToggle }: CompareButtonProps) {
+function CompareButton({
+  compareMode,
+  isComparing,
+  toggleOnly,
+  onKeyDown,
+  onSelectMode,
+  onToggle,
+}: CompareButtonProps) {
   const { t } = useTranslation();
   const shortcut = useShortcut('show_original');
   const [isMenuOpen, setIsMenuOpen] = useState(false);
@@ -100,7 +108,7 @@ function CompareButton({ compareMode, isComparing, onKeyDown, onSelectMode, onTo
         onKeyDown={onKeyDown}
         onContextMenu={(e) => {
           e.preventDefault();
-          setIsMenuOpen((prev) => !prev);
+          if (!toggleOnly) setIsMenuOpen((prev) => !prev);
         }}
         data-tooltip={t('editor.toolbar.tooltips.compare')}
         {...shortcut}
@@ -171,7 +179,7 @@ const EditorToolbar = memo(
   }: EditorToolbarProps) => {
     const { t } = useTranslation();
     const shortcut = useShortcuts();
-    const canCompare = useCompareAvailable();
+    const toggleOnly = useCompareToggleOnly();
     const inVideo = useVideoKind() !== 'none';
     const isAnyLoading = isLoading;
     const [isLoaderVisible, setIsLoaderVisible] = useState(false);
@@ -597,15 +605,14 @@ const EditorToolbar = memo(
             )}
           </div>
 
-          {canCompare && (
-            <CompareButton
-              compareMode={compareMode}
-              isComparing={isComparing}
-              onKeyDown={handleButtonKeyDown}
-              onSelectMode={onSelectCompareMode}
-              onToggle={onToggleCompare}
-            />
-          )}
+          <CompareButton
+            toggleOnly={toggleOnly}
+            compareMode={toggleOnly ? 'toggle' : compareMode}
+            isComparing={isComparing}
+            onKeyDown={handleButtonKeyDown}
+            onSelectMode={onSelectCompareMode}
+            onToggle={onToggleCompare}
+          />
           {isHdrAvailable && <HdrButton onKeyDown={handleButtonKeyDown} />}
           <button
             className="bg-surface text-text-primary p-2 rounded-full hover:bg-card-active transition-colors disabled:opacity-50 disabled:cursor-not-allowed relative"

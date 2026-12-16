@@ -94,6 +94,36 @@ const KEYFRAME_ENTRY: c_int = 1;
 
 static DEVICES: Mutex<Vec<(AVHWDeviceType, BufferRef)>> = Mutex::new(Vec::new());
 
+/// Stream formats the hardware decoder turned out not to handle. Trying again for every clip, lane and seek
+/// allocates decoder state on the GPU each time, which can stall the renderer's own queue submissions.
+static SOFTWARE_ONLY: Mutex<Vec<StreamFormat>> = Mutex::new(Vec::new());
+
+type StreamFormat = (i64, i64, i64, i64, i64);
+
+fn stream_format(stream: *const AVStream) -> StreamFormat {
+    unsafe {
+        let parameters = (*stream).codecpar;
+        (
+            (*parameters).codec_id as i64,
+            i64::from((*parameters).width),
+            i64::from((*parameters).height),
+            i64::from((*parameters).format),
+            i64::from((*parameters).profile),
+        )
+    }
+}
+
+fn software_only(format: StreamFormat) -> bool {
+    SOFTWARE_ONLY.lock().unwrap_or_else(|e| e.into_inner()).contains(&format)
+}
+
+fn remember_software_only(format: StreamFormat) {
+    let mut formats = SOFTWARE_ONLY.lock().unwrap_or_else(|e| e.into_inner());
+    if !formats.contains(&format) {
+        formats.push(format);
+    }
+}
+
 type Scaler = fn((u32, u32), &str) -> String;
 
 struct DeviceChain {
@@ -452,12 +482,12 @@ impl VideoPipe {
             low_delay: spec.low_delay,
             scales_on_device: spec.device_scale.is_some(),
         };
-        let preferred = spec
-            .hwaccel
+        let hwaccel = spec.hwaccel && !software_only(stream_format(stream));
+        let preferred = hwaccel
             .then(|| hardware_decoder(libav, codec))
             .flatten()
             .unwrap_or(codec);
-        let decoder = open_decoder(libav, stream, preferred, options, spec.hwaccel)
+        let decoder = open_decoder(libav, stream, preferred, options, hwaccel)
             .and_then(|decoder| {
                 if preferred != codec && unsafe { (*decoder.0).hw_device_ctx.is_null() } {
                     Err("The hardware decoder has no device".to_string())
@@ -466,7 +496,7 @@ impl VideoPipe {
                 }
             })
             .or_else(|error| {
-                if spec.hwaccel {
+                if hwaccel {
                     open_decoder(libav, stream, codec, options, false)
                 } else {
                     Err(error)
@@ -1071,9 +1101,23 @@ impl VideoPipe {
             log::warn!(
                 "Hardware video decoding is unavailable for this stream, decoding in software"
             );
+            remember_software_only(stream_format(self.input.stream(self.stream_index)));
             return self.restart(false);
         }
         let timestamp = timestamp_of(self.decoded.0);
+        let (flags, errors) = unsafe { ((*self.decoded.0).flags, (*self.decoded.0).decode_error_flags) };
+        if (flags as u32 & AV_FRAME_FLAG_CORRUPT != 0 || errors != 0) && timestamp != NO_PTS {
+            static REPORTED: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
+            if REPORTED.fetch_add(1, std::sync::atomic::Ordering::Relaxed) < 50 {
+                log::warn!(
+                    "Decoder marked a frame corrupt (flags {}, errors {}) at {:.3} s, resuming after seek: {}",
+                    flags,
+                    errors,
+                    (timestamp - self.offset) as f64 * q2d(self.time_base),
+                    self.seek.is_some()
+                );
+            }
+        }
         if let Some(seek) = self.seek.take()
             && timestamp != NO_PTS
             && timestamp > seek.wanted

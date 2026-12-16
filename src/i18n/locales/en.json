@@ -3670,6 +3670,8 @@
       "import": "Import…",
       "inProject": "In Project",
       "locate": "Locate File…",
+      "preview": "Preview audio",
+      "stopPreview": "Stop preview",
       "mediaFiles": "Media Files",
       "missing": "Missing",
       "noMatches": "No matches",

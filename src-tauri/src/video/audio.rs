@@ -1558,6 +1558,20 @@ fn nested_audio(project: &VideoProject, id: &str) -> Option<PathBuf> {
 }
 
 pub fn render_chunk(project: &VideoProject, window: Window) -> Result<Vec<u8>, String> {
+    let started = std::time::Instant::now();
+    let chunk = render_chunk_inner(project, window);
+    if started.elapsed().as_millis() > 150 {
+        log::warn!(
+            "Audio chunk at {:.2}s ({:.2}s long) took {} ms",
+            window.start,
+            window.duration,
+            started.elapsed().as_millis()
+        );
+    }
+    chunk
+}
+
+fn render_chunk_inner(project: &VideoProject, window: Window) -> Result<Vec<u8>, String> {
     let warmup = window.start.min(PREVIEW_WARMUP_SECONDS);
     let skip = silence(warmup).len();
     let mix = MixGraph::new(
@@ -1664,6 +1678,22 @@ pub async fn video_audio_chunk(
             silence(window.duration)
         });
         Ok(Response::new(bytes))
+    })
+    .await?
+}
+
+/// Raw bytes of an audio file, for previewing it in the media pool without putting it on the timeline.
+#[tauri::command]
+pub async fn video_audio_preview_file(path: String) -> Result<Response, String> {
+    blocking(move || {
+        let audio = std::path::Path::new(&path)
+            .extension()
+            .and_then(|e| e.to_str())
+            .is_some_and(|e| matches!(e.to_ascii_lowercase().as_str(), "mp3" | "wav" | "flac" | "m4a" | "aac" | "ogg" | "opus"));
+        if !audio {
+            return Err("Not an audio file".to_string());
+        }
+        std::fs::read(&path).map(Response::new).map_err(|e| e.to_string())
     })
     .await?
 }

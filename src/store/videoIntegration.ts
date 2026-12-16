@@ -179,7 +179,8 @@ export const useLookEditable = () =>
 export const useEditorTargetId = () =>
   useVideoStore((state) => (state.session?.kind === 'project' ? state.editorItemId : null));
 
-export const useCompareAvailable = () => useVideoStore((state) => state.session?.kind !== 'project');
+/** A project can only flip between graded and original; the split views need a second render. */
+export const useCompareToggleOnly = () => useVideoStore((state) => state.session?.kind === 'project');
 
 useVideoStore.subscribe((state, prev) => {
   if (prev.session?.kind === 'project' && state.session?.kind !== 'project') cancelTracking();
@@ -320,7 +321,6 @@ export const routeProgramRender = () => {
 };
 
 const PROJECT_BLOCKED_ACTIONS = new Set([
-  'show_original',
   'delete_selected',
   'delete_rejected',
   'copy_adjustments',
