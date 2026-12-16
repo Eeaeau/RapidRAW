@@ -1807,6 +1807,7 @@ impl GpuProcessor {
                                 format: wgpu::TextureFormat::Rgba16Float,
                                 usage: wgpu::TextureUsages::TEXTURE_BINDING,
                                 view_formats: &[],
+                                texture_binding_view_dimension: None,
                             },
                             TextureDataOrder::MipMajor,
                             bytemuck::cast_slice(&tables.texels),

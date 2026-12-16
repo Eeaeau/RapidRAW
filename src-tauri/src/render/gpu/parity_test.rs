@@ -90,6 +90,7 @@ fn context() -> Option<GpuContext> {
         experimental_features: wgpu::ExperimentalFeatures::default(),
         memory_hints: wgpu::MemoryHints::Performance,
         trace: wgpu::Trace::Off,
+        default_queue: wgpu::QueueDescriptor::default(),
     }))
     .ok()?;
     Some(GpuContext {
@@ -178,6 +179,7 @@ fn render_with(
         needs: none,
         width,
         height,
+        scale: 1.0,
         transform_key: 0,
         source_identity: 0,
         noise_key: 0,
